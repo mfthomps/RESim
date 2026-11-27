@@ -7009,7 +7009,9 @@ class GenMonitor():
         if self.reverseEnabled():
             self.resetOrigin(run=run)
         else:
-            self.lgr.debug('cutRealWord, reverse not enabled, do not reset origin')
+            self.lgr.debug('cutRealWord, reverse not enabled, do not reset origin will run: %r' % run)
+            if run:
+                SIM_continue(0)
 
     def runTo32(self):
         self.run_to[self.target].runTo32()
