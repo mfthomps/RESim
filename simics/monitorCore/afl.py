@@ -24,7 +24,12 @@
 '''
 '''
 Play AFL sessions, commencing at a snapshot generated via prepInject or
-prepInjectWatch.
+prepInjectWatch.  Initial processing uses debugProc functions to load
+analysis artifacts and setup coverage.  Since the initial consumer of
+injected data may not be the process whose coverage we care about,
+the initial step may require running forward to the schedule of the target.
+After coverage setup, debugging is removed and we focus on crash detection
+and thread termination.
 '''
 import os
 import stat
@@ -48,7 +53,7 @@ AFL_CRASH=1
 AFL_HANG=2
 AFL_CLOSED=3
 class AFL():
-    def __init__(self, top, cpu, cell_name, coverage, backstop, mem_utils, snap_name, context_manager, page_faults, lgr,
+    def __init__(self, top, cpu, cell_name, coverage, backstop, mem_utils, snap_name, context_manager, exit_watch, page_faults, lgr,
                  packet_count=1, stop_on_read=False, fname=None, linear=False, target_cell=None, target_proc=None, targetFD=None,
                  count=1, create_dead_zone=False, port=8765, one_done=False, test_file=None, commence_params=None, primer=None, repeat=1):
         pad_env = os.getenv('AFL_PAD') 
@@ -78,6 +83,7 @@ class AFL():
         self.stop_on_read = stop_on_read
         self.coverage = coverage
         self.context_manager = context_manager
+        self.exit_watch = exit_watch
         self.linear = linear
         # For multi-packet UDP.  afl_packet_count may be adjusted less than given packet count.
         self.packet_count = packet_count
@@ -192,7 +198,6 @@ class AFL():
         self.total_cycles = 0
         self.tmp_time = time.time()
         self.fname = fname
-        self.tid_list = []
         self.commence_coverage = None
         self.commence_after_exits = None
         self.counter_bp = None
@@ -258,7 +263,7 @@ class AFL():
             self.lgr.debug('afl use target proc %s on cell %s, call debug cycles: 0x%x' % (target_proc, target_cell, self.cpu.cycles))
             self.top.debugProc(target_proc, self.aflInitCallback, track_threads=False)
         #self.coverage.watchExits()
-        self.context_manager.setExitCallback(self.didExit)
+        self.exit_watch.setExitCallback(self.didExit)
 
     def didExit(self, dumb=None):
         self.lgr.debug('afl didExit, break simulation')
@@ -320,11 +325,11 @@ class AFL():
         ''' Now in target process'''
 
         self.target_tid = self.top.getTID()
-        self.tid_list = self.context_manager.getWatchTids()
-        self.lgr.debug('afl aflInitCallback. target tid: %s finish init to set coverage and such tid_list len %d' % (self.target_tid, len(self.tid_list)))
+        self.lgr.debug('afl aflInitCallback. target tid: %s finish init to set coverage and such' % (self.target_tid))
         # do not watch exit of consuming process, watch this one
-        self.context_manager.clearExitBreaks(immediate=True) 
-        self.context_manager.watchExit()
+        # TBD done in goN on iteration 1
+        #self.exit_watch.clearExitBreaks(immediate=True) 
+        #self.exit_watch.watchExit()
         if self.targetFD is not None and self.count > 1 and self.commence_after_exits is None:
             ''' run to IO before finishing init '''
             self.lgr.debug('afl aflInitCallback targetFD 0x%x will call runToIO to handle count %d' % (self.targetFD, self.count))
@@ -348,10 +353,7 @@ class AFL():
         self.goN(0)
 
     def finishInit(self, dumb=None):
-            if len(self.tid_list) == 0:
-                # If we did a pre-run ?
-                self.tid_list = self.context_manager.getWatchTids()
-            self.lgr.debug('afl finishInit %d tids in self.tid_list' % len(self.tid_list))
+            self.lgr.debug('afl finishInit')
             self.top.removeDebugBreaks(keep_watching=False, keep_coverage=False, immediate=True)
             #if self.orig_buffer is not None:
             #    self.lgr.debug('restored %d bytes 0x%x context %s' % (len(self.orig_buffer), self.addr, self.cpu.current_context))
@@ -447,10 +449,11 @@ class AFL():
             else:
                 status = self.coverage.getStatus()
                 #self.lgr.debug('afl finishUp, status: %s' % status)
+            ending_tid_list = self.exit_watch.getTidList()
             if status == AFL_OK:
-                if len(self.tid_list) == 0:
-                    self.lgr.error('afl finishUp no tids in self.tid_list')
-                for tid in self.tid_list:
+                if len(ending_tid_list) == 0:
+                    self.lgr.error('afl finishUp no tids in ending_tid_list')
+                for tid in ending_tid_list:
                     if self.page_faults.hasPendingPageFault(tid):
                         self.lgr.debug('afl finishUp found pending page fault for tid:%s' % tid)
                         status = AFL_CRASH
@@ -652,8 +655,9 @@ class AFL():
             self.stop_hap = self.top.RES_add_stop_callback(self.stopHap,  None)
         if status == AFL_CRASH or status == AFL_HANG:
             self.lgr.debug('afl goN after crash or hang, watch exits, cpu cycle was 0x%x context %s' % (self.target_cpu.cycles, self.target_cpu.current_context))
-            self.coverage.watchExits(tid=self.target_tid)
-            self.exit_syscall = self.top.debugExitHap(context=self.target_cpu.current_context)
+            # TBD why needed?
+            #self.coverage.watchExits(tid=self.target_tid)
+            #self.exit_syscall = self.top.debugExitHap(context=self.target_cpu.current_context)
 
         self.doWriteData()
 
@@ -664,11 +668,14 @@ class AFL():
 
         if self.iteration == 1:
             self.lgr.debug('afl iteration 1')
-            self.context_manager.clearExitBreaks(immediate=True)
-            self.context_manager.watchExit()
+            self.exit_watch.clearExitBreaks(immediate=True)
+            self.exit_watch.watchExit()
             self.setOrigin()
+            self.exit_watch.saveOriginal()
+            SIM_run_command('enable-vmp')
         else:
             self.coverage.resetCoverage()
+            self.exit_watch.restoreOriginal()
         #if self.iteration > 1:
         #    self.lgr.debug('afl goN call clearHits')
         #    self.coverage.clearHits()

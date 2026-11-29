@@ -49,7 +49,7 @@ structures are the same for all iterations.  Breakpoints on basic blocks that ge
 because we assume the physical address of such basic blocks may change due to code path variations.
 '''
 class Coverage():
-    def __init__(self, top, prog_path, analysis_path, hits_path, context_manager, cell_name, 
+    def __init__(self, top, prog_path, analysis_path, hits_path, context_manager, exit_watch, cell_name, 
                  so_map, mem_utils, cpu, run_from_snap, map_funs, lgr):
         self.lgr = lgr
         self.cell_name = cell_name
@@ -58,6 +58,7 @@ class Coverage():
         self.so_map = so_map
         self.mem_utils = mem_utils
         self.context_manager = context_manager
+        self.exit_watch = exit_watch
         self.orig_bp_list = []
         self.bp_list = []
         self.orig_bb_hap = []
@@ -379,8 +380,8 @@ class Coverage():
 
         if self.afl:
             self.lgr.debug('coverage watchGroupExits')
-            self.context_manager.watchGroupExits()
-            self.context_manager.setExitCallback(self.recordExit)
+            self.exit_watch.watchGroupExits()
+            self.exit_watch.setExitCallback(self.recordExit)
             self.loadExits()
         self.orig_bp_list = list(self.bp_list)
         self.orig_bb_hap = list(self.bb_hap)
@@ -481,11 +482,11 @@ class Coverage():
         SIM_break_simulation('did hang')
 
     def watchExits(self, tid=None, callback=None, suspend_callback=None):
-        self.context_manager.watchGroupExits(tid=tid)
+        self.exit_watch.watchGroupExits(tid=tid)
         if self.afl:
-            self.context_manager.setExitCallback(self.recordExit)
+            self.exit_watch.setExitCallback(self.recordExit)
         elif callback is not None:
-            self.context_manager.setExitCallback(callback)
+            self.exit_watch.setExitCallback(callback)
         self.suspend_callback=suspend_callback
 
     def getStatus(self):

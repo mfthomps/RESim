@@ -38,7 +38,7 @@ from resimHaps import *
 import resimUtils
 import defaultConfig
 class InjectIO():
-    def __init__(self, top, cpu, cell_name, backstop, dfile, dataWatch, bookmarks, mem_utils, context_manager, so_map,
+    def __init__(self, top, cpu, cell_name, backstop, dfile, dataWatch, bookmarks, mem_utils, context_manager, exit_watch, so_map,
            lgr, snap_name, stay=False, keep_size=False, callback=None, packet_count=1, stop_on_read=False, 
            coverage=False, target_cell=None, target_prog=None, targetFD=None, trace_all=False, save_json=None, no_track=False, no_reset=None,
            limit_one=False, no_rop=False, instruct_trace=False, break_on=None, mark_logs=False, no_iterators=False, only_thread=False,
@@ -59,6 +59,7 @@ class InjectIO():
         self.callback = callback
         self.mem_utils = mem_utils
         self.context_manager = context_manager
+        self.exit_watch = exit_watch
         self.so_map = so_map
         self.top = top
         self.lgr = lgr
@@ -693,7 +694,7 @@ class InjectIO():
         self.clear_retrack = True
 
     def setExitCallback(self, exit_callback):
-        self.context_manager.setExitCallback(exit_callback)
+        self.exit_watch.setExitCallback(exit_callback)
 
     def setSaveJson(self, save_file):
         self.save_json = save_file
