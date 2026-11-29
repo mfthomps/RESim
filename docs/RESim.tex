@@ -768,7 +768,7 @@ Use the {\tt primer} option if the target option is provided and there are const
 so code coverage can be mapped.  The primer should be an input file that leads to the scheduling of the target.
 See section \ref{fuzz} for details.
 
-\item{\tt prepInject(fd, configfile, count=1, commence=string)} -- Prepares a simulation for injectIO or fuzzing by running to an input system call for the given FD.  It saves the post-call state in a snapshot
+\item{\tt prepInject(fd, configfile, count=1, commence=string, norev=False)} -- Prepares a simulation for injectIO or fuzzing by running to an input system call for the given FD.  It saves the post-call state in a snapshot
 file with the given name.  Saved state includes the syscall call and return instruction addresses for use in multi-packet UDP fuzzing, and buffer address and size.
 Note using this with TCP and real networks can lead to undefined behavior, and thus you should use a driver computer instead of real networks.  
 Use the count to stop the simuation subsequent to the nth input system call, e.g., to get an initial state for fuzzing that is predicated on a preamble exchange.
@@ -791,6 +791,9 @@ the attach because the kernel will be blocking on a select or the attach itself 
 
 For UDP traffic, if you have a system state in which you've run forward subsequent to debugging, e.g., you used debugProc on the process and then subsequently ran forward without debugging,
 you can insure that RESim sees your data by sending multiple items to the target and using the count option.
+
+The {\tt norev} option will prevent RESim from enabling reverse execution until the specified IO occurs.  This is an optimiazation for slow systems, e.g., a busy Windows system where
+the target asynch RECV occurs long before the data arrives.
 
 \item{\tt prepInjectWatch(watchmark, configfile)} -- For use when preparing to inject data directly into kernel buffers.  This call is intended for use when the application
 makes multiple kernel read/recv calls, e.g., character-at-a-time reads.

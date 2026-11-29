@@ -49,11 +49,12 @@ class Prec():
         self.page_fault = page_fault
 
 class PageFaultGen():
-    def __init__(self, top, target, param, cell_config, mem_utils, task_utils, context_manager, so_map, lgr):
+    def __init__(self, top, target, param, cell_config, mem_utils, task_utils, context_manager, exit_watch, so_map, lgr):
         self.cell_config = cell_config
         self.top = top
         self.target = target
         self.context_manager = context_manager
+        self.exit_watch = exit_watch
         self.param = param
         self.mem_utils = mem_utils
         self.task_utils = task_utils
@@ -93,11 +94,11 @@ class PageFaultGen():
         self.user_eip = None
         self.afl = False
         self.missing_ptegs = {}
-        ''' hack to tell context manager to call back to PageFaultGen on context switches to watched processes '''
-        context_manager.callMe(self)
-        ''' TIDS that have returned to user space to find the fault is not resolved.  Assumes reschedule on fault and lazy
-            return to the user space without resoving it. 
-        '''
+        # hack to tell exitWatch to call back to PageFaultGen on context switches to watched processes 
+        # circular dependency
+        exit_watch.setPageFaultGen(self)
+        #TIDS that have returned to user space to find the fault is not resolved.  Assumes reschedule on fault and lazy
+        #    return to the user space without resoving it. 
         self.pending_double_faults = {}
         name = 'pageFaultGen_%s' % target
         self.cycle_event_callback = cycleCallback.CycleCallback(self.cpu, name, self.lgr)

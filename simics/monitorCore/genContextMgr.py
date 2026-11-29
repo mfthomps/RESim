@@ -1,3 +1,27 @@
+'''
+ * This software was created by United States Government employees
+ * and may not be copyrighted.
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+'''
 from simics import *
 from resimHaps import *
 import winProg
@@ -197,10 +221,11 @@ class GenHap():
         return retval
    
 class GenContextMgr():
-    def __init__(self, top, cell_name, task_utils, param, cpu, lgr):
+    def __init__(self, top, cell_name, task_utils, exit_watch, param, cpu, lgr):
         self.top = top
         self.cell_name = cell_name
         self.task_utils = task_utils
+        self.exit_watch = exit_watch
         self.param = param
         self.task_utils = task_utils
         self.mem_utils = task_utils.getMemUtils()
@@ -210,7 +235,8 @@ class GenContextMgr():
         self.debugging_cell = None
         self.cpu = cpu
         self.pageFaultGen = None
-        ''' watch multiple tasks, e.g., threads '''
+        # Track the tids we are watching, i.e., whose context we are interested in. 
+        #dict with key of task record address and value is the tid
         self.watch_rec_list = {}
         self.watch_rec_list_saved = {}
         self.pending_watch_tids = []
@@ -218,7 +244,7 @@ class GenContextMgr():
         self.suspend_watch_list = []
         self.watching_tasks = False
         # hack for windows threads not yet in list
-        self.pending_watch_rec = None
+        #self.pending_watch_rec = None
         self.single_thread = False
         self.lgr = lgr
         self.ida_message = None
@@ -272,16 +298,16 @@ class GenContextMgr():
         self.suspend_context = obj
         self.lgr.debug('context_manager cell %s suspend_context defined as obj %s' % (self.cell_name, str(obj)))
 
-        ''' avoid searching all task recs to know if tid being watched '''
+        # avoid searching all task recs to know if tid being watched '''
         self.tid_cache = []
         self.group_leader = None
 
-        ''' watch pointers to task recs to catch kills '''
-        self.task_rec_hap = {}
-        self.task_rec_bp = {}
-        self.task_rec_watch = {}
-        ''' avoid multiple calls to taskRecHap '''
-        self.demise_cache = []
+        # watch pointers to task recs to catch kills '''
+        #self.task_rec_hap = {}
+        #self.task_rec_bp = {}
+        #self.task_rec_watch = {}
+        #''' avoid multiple calls to taskRecHap '''
+        #self.demise_cache = []
 
         ''' used by pageFaultGen to supress breaking on apparent kills '''
         self.watching_page_faults = False
@@ -290,7 +316,6 @@ class GenContextMgr():
         self.no_watch = []
         ''' Ignore programs while tracing all with no debugging '''
         self.ignore_progs = [] 
-        self.ignore_tids = [] 
 
         self.only_progs = [] 
           
@@ -425,8 +450,8 @@ class GenContextMgr():
                 if immediate:
                     hap.clear(None)
                 else:
-                    # can we disable from a hap???
-                    hap.disable()
+                    # can we disable from a hap???  NOPE
+                    #hap.disable()
                     SIM_run_alone(hap.clear, None)
                 #self.lgr.debug('num breaks in hap %d is %d' % (hap_handle, len(hap.breakpoint_list)))
                 for bp in hap.breakpoint_list:
@@ -592,7 +617,8 @@ class GenContextMgr():
         if self.isSuspended(new_task):
             SIM_run_alone(self.restoreSuspendContext, None)
             #self.restoreSuspendContext()
-        elif new_task in self.watch_rec_list or new_task == self.pending_watch_rec:
+        #elif new_task in self.watch_rec_list or new_task == self.pending_watch_rec:
+        elif new_task in self.watch_rec_list: 
             if not self.isDebugContext() and self.debugging_tid is not None:
                 #self.lgr.debug('contextManager alterWatches restore RESim context tid:%s' % tid)
                 #SIM_run_alone(self.restoreDebugContext, None)
@@ -673,9 +699,9 @@ class GenContextMgr():
                 self.restoreDefaultContext()
                 if len(self.watch_for_prog) > 0:
                     self.checkFirstSchedule(new_addr, tid, comm)
-                if (tid not in self.task_rec_bp or self.task_rec_bp[tid] is None) and comm not in self.no_watch_exit:
+                if not self.exit_watch.hasBreak(tid) and comm not in self.no_watch_exit:
                     self.lgr.debug('contextManager %s is in only_prog, watch exit for tid: %s' % (comm, tid))
-                    self.watchExit(tid=tid, immediate=False)
+                    self.exit_watch.watchExit(tid=tid, immediate=False)
                 #self.lgr.debug('restore default context for tid:%s comm %s' % (tid, comm))
             
             if tid is not None and len(self.catch_tid) > 0:
@@ -793,7 +819,7 @@ class GenContextMgr():
                 self.lgr.debug('changedThread, pending add tid %s to watched processes' % tid)
                 self.watch_rec_list[new_addr] = tid
                 self.pending_watch_tids.remove(tid)
-                self.watchExit(rec=new_addr, tid=tid, immediate=False)
+                self.exit_watch.watchExit(rec=new_addr, tid=tid, immediate=False)
         add_task = False
         if not self.top.isWindows(target=self.cell_name) and tid not in self.tid_cache and comm in self.debugging_comm and tid not in self.no_watch:
            ''' TBD fix for windows '''
@@ -845,7 +871,7 @@ class GenContextMgr():
         if add_task:
             self.lgr.debug('contectManager changedThread call addProc for clone tid:%s leader: %s' % (tid, leader_tid))
             self.top.addProc(tid, leader_tid, comm, clone=True)
-            self.watchExit(new_addr, tid, immediate=False)
+            self.exit_watch.watchExit(new_addr, tid, immediate=False)
             # TBD do we need this?  results in a mode hap and recording stack at start of execve?
             if not self.top.isWindows():
                 self.top.recordStackClone(tid, leader_tid)
@@ -882,7 +908,7 @@ class GenContextMgr():
                 self.rmTask(tid)
         self.watch_only_this = True
 
-    def delTidRecAlone(self, tid):
+    def delTidRecAloneXX(self, tid):
         RES_delete_breakpoint(self.task_rec_bp[tid])
         self.lgr.debug('contextManger delTidRecAlone rmTask tid %s' % tid)
         if tid in self.task_rec_hap and self.task_rec_hap[tid] is not None:
@@ -909,8 +935,8 @@ class GenContextMgr():
             if tid in self.tid_cache:
                 self.tid_cache.remove(tid)
                 #self.lgr.debug('rmTask remove %s from cache, cache now %s' % (tid, str(self.tid_cache)))
-            if tid in self.task_rec_bp and self.task_rec_bp[tid] is not None:
-                self.delTidRecAlone(tid)
+            if self.exit_watch.hasBreak(tid):
+                self.exit_watch.stopWatchTid(tid)
             if len(self.watch_rec_list) == 0:
                 if len(self.debugging_comm) == 0:
                     self.lgr.warning('contextManager rmTask debugging_comm is None')
@@ -969,7 +995,7 @@ class GenContextMgr():
                 self.lgr.debug('contextManager, addTask tid %s add rec 0x%x watch_exit %r cycle: 0x%x' % (tid, rec, watch_exit, self.cpu.cycles))
                 self.watch_rec_list[rec] = tid
                 if watch_exit:
-                    self.watchExit(rec=rec, tid=tid, immediate=False)
+                    self.exit_watch.watchExit(rec=rec, tid=tid, immediate=False)
             if tid not in self.tid_cache:
                 self.tid_cache.append(tid)
         else:
@@ -980,7 +1006,7 @@ class GenContextMgr():
         # DOES not imply debugging
         ctask = self.task_utils.getCurThreadRec()
         cur_tid  = self.task_utils.curTID()
-        if cur_tid in self.tid_cache or ctask in self.watch_rec_list or cur_tid in self.task_rec_hap or cur_tid in self.demise_cache:
+        if cur_tid in self.tid_cache or ctask in self.watch_rec_list or self.exit_watch.watchingTid(cur_tid):
             #self.lgr.debug('contextManager watchingThis are we watching current tid:%s ?' % cur_tid)
             #self.lgr.debug('cache %s  watch_rec_list %s task_rec_hap  %s  demise %s' % (str(self.tid_cache), str(self.watch_rec_list), str(self.task_rec_hap), self.demise_cache))
             return True
@@ -1068,15 +1094,7 @@ class GenContextMgr():
 
     def stopWatchTid(self, tid, force=False):
         self.lgr.debug('contextManager stopWatchTid for tid:%s' % tid)
-        if tid in self.task_rec_bp:
-            if self.task_rec_bp[tid] is not None:
-                self.lgr.debug('contextManager stopWatchTid delete bp %d' % self.task_rec_bp[tid])
-                RES_delete_breakpoint(self.task_rec_bp[tid])
-                if tid in self.task_rec_hap:
-                    hap = self.task_rec_hap[tid]
-                    SIM_run_alone(RES_delete_mem_hap, hap)
-                    del self.task_rec_hap[tid]
-            del self.task_rec_bp[tid]
+        self.exit_watch.stopWatchTid(tid)
         cur_tid = self.task_utils.curTID()
         if force or (tid == cur_tid and self.debugging_tid is not None):
             ''' we are stopping due to a clone doing an exec or something similar.  in any event, remove haps and change context if needed '''
@@ -1118,15 +1136,7 @@ class GenContextMgr():
         self.watch_rec_list = {}
        
         ''' stop watching for death of tasks ''' 
-        for tid in self.task_rec_bp:    
-            if self.task_rec_bp[tid] is not None:
-                self.lgr.debug('genContextManager stopWatchTasksAlone task_rec_bp delete bp %d' % self.task_rec_bp[tid])
-                RES_delete_breakpoint(self.task_rec_bp[tid])
-                if tid in self.task_rec_hap and self.task_rec_hap[tid] is not None:
-                    RES_hap_delete_callback_id('Core_Breakpoint_Memop', self.task_rec_hap[tid])        
-        self.task_rec_bp = {}
-        self.task_rec_hap = {}
-        self.task_rec_watch = {}
+        self.exit_watch.stopWatchAll()
         self.my_clones = {}
         self.tid_cache = []
         self.debugging_tid = None
@@ -1214,8 +1224,7 @@ class GenContextMgr():
         if tid.endswith('-0'):
             # Windows xp
             pass
-        elif self.watchExit(tid=tid):
-            #self.pageFaultGen.recordPageFaults()
+        elif self.exit_watch.watchExit(tid=tid):
             ctask = self.task_utils.getRecAddrForTid(tid)
             if ctask in self.watch_rec_list:
                 self.lgr.debug('watchTasks, tid:%s already being watched' % tid)
@@ -1334,7 +1343,7 @@ class GenContextMgr():
         self.tidExit(tid)
         print('Process %s exited.' % tid)
 
-    def resetAlone(self, tid):
+    def resetAloneXX(self, tid):
         self.lgr.debug('contextManager resetAlone')
         dead_rec = self.task_utils.getRecAddrForTid(tid)
         if dead_rec is not None:
@@ -1358,7 +1367,7 @@ class GenContextMgr():
         if tid in self.demise_cache:
             self.demise_cache.remove(tid)
 
-    def taskRecHap(self, tid, third, forth, memory):
+    def taskRecHapXX(self, tid, third, forth, memory):
         self.lgr.debug('taskRecHap tid %s cycle: 0x%x physical: 0x%x' % (tid, self.cpu.cycles, memory.physical_address))
         if tid not in self.task_rec_hap or tid in self.demise_cache:
             return
@@ -1398,12 +1407,12 @@ class GenContextMgr():
                     self.exit_callback()
                 self.tidExit(tid)
 
-    def setExitCallback(self, callback):
+    def setExitCallbackXX(self, callback):
         ''' callback to be invoked when/if program exits.  intended for use recording exits that occur during playAFL'''
         #self.lgr.debug('contextManager setExitCallback to %s' % str(callback))
         self.exit_callback = callback
 
-    def watchGroupExits(self, tid=None):
+    def watchGroupExitsXX(self, tid=None):
         if tid is None:
             cur_tid  = self.task_utils.curTID()
         else:
@@ -1416,7 +1425,7 @@ class GenContextMgr():
         for tid in tid_dict:
             self.watchExit(rec=tid_dict[tid], tid=tid)
 
-    def watchExit(self, rec=None, tid=None, immediate=True):
+    def watchExitXX(self, rec=None, tid=None, immediate=True):
         retval = True
         ''' set breakpoint on task record that points to this (or the given) tid. return true if a breakpoint is set.  On windows we watch the thread records. '''
         self.lgr.debug('contextManager watchExit tid:%s' % tid)
@@ -1486,7 +1495,7 @@ class GenContextMgr():
             pass
         return retval
 
-    def watchTaskHapAlone(self, tid):
+    def watchTaskHapAloneXX(self, tid):
         if tid in self.task_rec_bp and tid and self.task_rec_bp[tid] is not None:
             if tid not in self.task_rec_hap or self.task_rec_hap[tid] is None:
                 #self.lgr.debug('contextManager watchTaskHapAlone tid:%s breakpoint 0x%x' % (tid, self.task_rec_bp[tid]))
@@ -1494,7 +1503,7 @@ class GenContextMgr():
             else:
                 self.lgr.debug('contextManager watchTaskHapAlone tid:%s breakpoint 0x%x ALREADY has hap' % (tid, self.task_rec_bp[tid]))
 
-    def auditExitBreaks(self):
+    def auditExitBreaksXX(self):
         for tid in self.task_rec_watch:
             rec = self.task_utils.getRecAddrForTid(tid)
             if rec is None:
@@ -1513,7 +1522,7 @@ class GenContextMgr():
                     prev_tid, prev_comm = self.task_utils.getTidCommFromNext(self.task_rec_watch[tid]) 
                     self.lgr.debug('contextManager auditExitBreaks changed in record watch for death of %s, was watching %s, now %s' % (tid, watch_tid, prev_tid))
         
-    def setExitBreaks(self):
+    def setExitBreaksXX(self):
         self.lgr.debug('contextManager setExitBreaks')
         for tid in self.task_rec_bp:
             rec = self.task_utils.getRecAddrForTid(tid)
@@ -1522,14 +1531,14 @@ class GenContextMgr():
             else:
                 self.watchExit(rec, tid)
 
-    def clearExitBreaks(self, immediate=False):
+    def clearExitBreaksXX(self, immediate=False):
         self.lgr.debug('contextManager clearExitBreaks')
         if immediate:
             self.clearExitBreaksAlone(None)
         else:
             SIM_run_alone(self.clearExitBreaksAlone, None)
 
-    def clearExitBreaksAlone(self, dumb):
+    def clearExitBreaksAloneXX(self, dumb):
         self.lgr.debug('contextManager clearExitBreaksAlone')
         for tid in self.task_rec_bp:
             if self.task_rec_bp[tid] is not None:
@@ -1603,7 +1612,7 @@ class GenContextMgr():
     def watchPageFaults(self, watching):
         self.watching_page_faults = watching
 
-    def callMe(self, pageFaultGen):
+    def setPageFaultGen(self, pageFaultGen):
         self.pageFaultGen = pageFaultGen
 
     def getWatchTids(self):
@@ -1633,15 +1642,11 @@ class GenContextMgr():
             for ignore in self.ignore_progs:
                 if base.startswith(ignore):
                     self.lgr.debug('contextManager newProg, ignore tid %s %s' % (tid, base))
-                    self.ignore_tids.append(tid)
                     #SIM_run_alone(self.restoreIgnoreContext, None)
                     self.restoreIgnoreContext()
 
     def tidExit(self, tid):
         self.lgr.debug('contextManager tidExit %s' % tid)
-        if tid in self.ignore_tids:
-            self.lgr.debug('contextManager tidEXit remove from ignore_pids: %s' % tid)
-            self.ignore_tids.remove(tid)
         self.task_utils.setExitTid(tid)
 
     def ignoreProg(self, prog):
@@ -1849,9 +1854,7 @@ class GenContextMgr():
             if filter is None or filter in hap.name:
                 hap.disable(direction)
         if filter is None:
-            for tid in self.task_rec_bp:
-                if self.task_rec_bp[tid] is not None:
-                    SIM_disable_breakpoint(self.task_rec_bp[tid])
+            self.exit_watch.disableAll()
             if self.task_break is not None:
                 SIM_disable_breakpoint(self.task_break)
 
@@ -1860,9 +1863,7 @@ class GenContextMgr():
         #self.lgr.debug('contextManager enableAll cycle 0x%x' % self.cpu.cycles)
         for hap in self.haps:
             hap.enable()
-        for tid in self.task_rec_bp:
-            if self.task_rec_bp[tid] is not None:
-                SIM_enable_breakpoint(self.task_rec_bp[tid])
+        self.exit_watch.enableAll()
         if self.task_break is not None:
             SIM_enable_breakpoint(self.task_break)
 

@@ -49,6 +49,7 @@ from resimSimicsUtils import rprint
 import memUtils
 import taskUtils
 import genContextMgr
+import exitWatch
 import bookmarkMgr
 import isMonitorRunning
 import reverseToCall
@@ -174,7 +175,7 @@ class Prec():
         self.debugging = False
 
 class GenMonitor():
-    ''' Top level RESim class '''
+    ''' Top level RESim class.  Look here for all command line functions. '''
     SIMICS_BUG=False
     PAGE_SIZE = 4096
     def __init__(self, comp_dict, link_dict, cfg_file, conf=None, arg=None, int_t=None, output_modes=None):
@@ -185,7 +186,7 @@ class GenMonitor():
         self.mem_utils = {}
         self.task_utils = {}
         self.context_manager = {}
-        #self.proc_list = {}
+        self.exit_watch = {}
         self.cur_task_hap = None
         self.cur_task_break = None
         self.proc_hap = None
@@ -822,7 +823,10 @@ class GenMonitor():
             #    cur_task_rec = self.mem_utils[cell_name].getCurrentTask(cpu)
             #    #self.lgr.debug('stack based rec was 0x%x  mine is 0x%x' % (cur_task_rec, tu_cur_task_rec))
             ''' manages setting haps/breaks based on context swtiching.  TBD will be one per cpu '''
-            self.context_manager[cell_name] = genContextMgr.GenContextMgr(self, cell_name, self.task_utils[cell_name], self.param[cell_name], cpu, self.lgr) 
+            self.exit_watch[cell_name] = exitWatch.ExitWatch(self, cell_name, self.task_utils[cell_name], cpu, self.lgr)
+            self.context_manager[cell_name] = genContextMgr.GenContextMgr(self, cell_name, self.task_utils[cell_name], self.exit_watch[cell_name], 
+                   self.param[cell_name], cpu, self.lgr) 
+            self.exit_watch[cell_name].setContextMgr(self.context_manager[cell_name])
             self.record_entry[cell_name] = recordEntry.RecordEntry(self, cpu, cell_name, self.mem_utils[cell_name], self.task_utils[cell_name], self.context_manager[cell_name], 
                                            self.param[cell_name], self.run_from_snap, self.lgr)
             span = self.getCompDict(cell_name, 'REVERSE_SPAN')
@@ -852,7 +856,7 @@ class GenMonitor():
                     self.reverse_mgr[cell_name], self.traceProcs[cell_name], self.run_from_snap, self.lgr)
             if cell_name != 'driver': 
                 self.page_faults[cell_name] = pageFaultGen.PageFaultGen(self, cell_name, self.param[cell_name], self.cell_config, self.mem_utils[cell_name], 
-                       self.task_utils[cell_name], self.context_manager[cell_name], self.soMap[cell_name], self.lgr)
+                       self.task_utils[cell_name], self.context_manager[cell_name], self.exit_watch[cell_name], self.soMap[cell_name], self.lgr)
             self.disassemble_instruct[cell_name] = disassemble.Disassemble(self, cpu, self.soMap[cell_name], self.lgr)
             ''' ugly circular dependency'''
             self.context_manager[cell_name].setSOMap(self.soMap[cell_name])
@@ -1671,7 +1675,7 @@ class GenMonitor():
                             analysis_path = self.full_path
                             self.lgr.debug('coverage, no analysis path, revert to full_path')
                         self.lgr.debug('debug, create Coverage ida_path %s, analysis path: %s' % (ida_path, analysis_path))
-                        self.coverage = coverage.Coverage(self, prog_name, analysis_path, ida_path, self.context_manager[self.target], 
+                        self.coverage = coverage.Coverage(self, prog_name, analysis_path, ida_path, self.context_manager[self.target], self.exit_watch[self.target],
                            cell_name, self.soMap[self.target], self.mem_utils[self.target], cpu, self.run_from_snap, False, self.lgr)
                         if self.coverage is None:
                             self.lgr.error('debug: Coverage is None!')
@@ -3373,7 +3377,7 @@ class GenMonitor():
                     if self.target in self.ropCop:
                         self.ropCop[self.target].setHap()
             self.debugExitHap()
-            self.context_manager[self.target].setExitBreaks()
+            self.exit_watch[self.target].setExitBreaks()
             self.debug_breaks_set = True
             self.watchPageFaults()
             #self.lgr.debug('restoreDebugBreaks back page')
@@ -3411,7 +3415,7 @@ class GenMonitor():
     def watchGroupExits(self, target=None): 
         if target is None:
             target = self.target
-        self.context_manager[target].watchGroupExits()
+        self.exit_watch[target].watchGroupExits()
 
     def removeDebugBreaks(self, keep_watching=False, keep_coverage=True, immediate=False):
         ''' return true if breaks were set and we removed them '''
@@ -3438,7 +3442,7 @@ class GenMonitor():
                 del self.exit_group_syscall[self.target]
             if self.target in self.ropCop:
                 self.ropCop[self.target].clearHap()
-            self.context_manager[self.target].clearExitBreaksAlone(None)
+            self.exit_watch[self.target].clearExitBreaksAlone(None)
             self.debug_breaks_set = False
             if self.coverage is not None and not keep_coverage:
                 self.coverage.stopCover(keep_hits=True)
@@ -4299,7 +4303,7 @@ class GenMonitor():
             else:
                 self.lgr.debug('genMonitor clearBookmarks dataWatch says no')
         else:
-            self.lgr.debug('genMonitor clearBookmarks reverse not enabled')
+            #self.lgr.debug('genMonitor clearBookmarks reverse not enabled')
             pass
         return True
 
@@ -4347,7 +4351,7 @@ class GenMonitor():
             self.mem_utils[target].writeWord32(target_cpu, address, value)
         else:
             self.mem_utils[target].writeWord(target_cpu, address, value)
-        self.lgr.debug('writeWord(0x%x, 0x%x), disable reverse execution to clear bookmarks, then set origin' % (address, value))
+        #self.lgr.debug('writeWord(0x%x, 0x%x), disable reverse execution to clear bookmarks, then set origin' % (address, value))
         self.clearBookmarks()
 
     def writeByte(self, address, value, target_cpu=None):
@@ -4708,7 +4712,7 @@ class GenMonitor():
         if status:   
             if not quiet:
                 print('Was running, set to not running')
-            self.lgr.debug('notRunning set running false')
+            #self.lgr.debug('notRunning set running false')
             self.is_monitor_running.setRunning(False)
 
     def getMemoryValue(self, addr):
@@ -4787,7 +4791,7 @@ class GenMonitor():
         # TBD Simics VT_revexec_active is broken.  Often gives the wrong answer
         #return True
         if self.disable_reverse: 
-            self.lgr.debug('reverseEnabled disable_reverse is True')
+            #self.lgr.debug('reverseEnabled disable_reverse is True')
             return False
         else:
             self.lgr.debug('reverseEnabled disable_reverse is False, call reverse mgr')
@@ -5015,7 +5019,7 @@ class GenMonitor():
         tid_list = self.context_manager[target].getThreadTids()
         self.lgr.debug('pendingFault got %d tids in tid_list no_stop %r' % (len(tid_list), no_stop))
         if len(tid_list) == 0:
-            tid_list = self.context_manager[target].getWatchExitTids()
+            tid_list = self.exit_watch[target].getWatchExitTids()
             self.lgr.debug('pendingFault got %d tids from getWatchExitTids' % (len(tid_list)))
          
         for tid in tid_list:
@@ -5312,7 +5316,7 @@ class GenMonitor():
         else:
             backstop = self.back_stop[self.target]
         self.injectIOInstance = injectIO.InjectIO(self, cpu, cell_name, backstop, dfile, self.dataWatch[target_cell], self.bookmarks, 
-                  self.mem_utils[self.target], self.context_manager[self.target], self.soMap[self.target], self.lgr, 
+                  self.mem_utils[self.target], self.context_manager[self.target], self.exit_watch[self.target], self.soMap[self.target], self.lgr, 
                   self.run_from_snap, stay=stay, keep_size=keep_size, callback=callback, packet_count=n, stop_on_read=sor, coverage=cover, 
                   target_cell=target_cell, target_prog=target_prog, targetFD=targetFD, trace_all=trace, 
                   save_json=save_json, limit_one=limit_one, no_track=no_track,  no_reset=no_reset, no_rop=no_rop, instruct_trace=instruct_trace, 
@@ -5420,7 +5424,7 @@ class GenMonitor():
             new_addr = addr+offset
             self.mem_utils[self.target].writeWord32(cpu, new_addr, word)
             self.lgr.debug('modFunction wrote 0x%x to 0x%x' % (word, new_addr))
-            self.lgr.debug('modFunction, disable reverse execution to clear bookmarks, then set origin')
+            #self.lgr.debug('modFunction, disable reverse execution to clear bookmarks, then set origin')
             self.clearBookmarks()
         else:
             self.lgr.error('modFunction, no address found for %s' % (fun))
@@ -5809,7 +5813,8 @@ class GenMonitor():
         # set value to prevent reverse execution and such while afl initializing
         self.afl_instance = 'placeholder'
         self.afl_instance = afl.AFL(self, this_cpu, cell_name, self.coverage, self.back_stop[target_cell], self.mem_utils[self.target], 
-            self.run_from_snap, self.context_manager[target_cell], self.page_faults[target_cell], self.lgr, packet_count=n, stop_on_read=sor, fname=full_path, 
+            self.run_from_snap, self.context_manager[target_cell], self.exit_watch[target_cell], self.page_faults[target_cell], self.lgr, 
+            packet_count=n, stop_on_read=sor, fname=full_path, 
             linear=linear, target_cell=target_cell, target_proc=target_proc, targetFD=targetFD, count=count, create_dead_zone=dead, port=port, 
             one_done=one_done, test_file=test_file, commence_params=commence_params, primer=primer, repeat=repeat)
         if target is None:
@@ -5820,20 +5825,24 @@ class GenMonitor():
     def aflFD(self, fd, snap_name, count=1):
         self.prepInject(fd, snap_name, count=count)
 
-    def prepInject(self, fd, snap_name, count=1, commence=None):
+    def prepInject(self, fd, snap_name, count=1, commence=None, norev=False):
         ''' 
             Prepare a system checkpoint for fuzzing or injection by running until IO on some FD.
             fd -- will runToIOish on that FD and will record the buffer address for use by injectIO or fuzzing.
             snap_name -- will writeConfig to that snapshot.  Use that snapshot for fuzz and afl commands. '''
-        if self.reverseEnabled():
+        cpu = self.cell_config.cpuFromCell(self.target)
+        cell_name = self.getTopComponentName(cpu)
+        if norev:
+            prepInject.PrepInject(self, cpu, cell_name, fd, snap_name, count, self.mem_utils[self.target], 
+                 self.lgr, commence=commence, norev=True) 
+           
+        elif self.reverseEnabled():
             if '-' in snap_name:
                print('Avoid use of - in snapshot names.')
                return
             if os.path.exists(snap_name):
                print('%s already exists, pick a new snapshot name.' % snap_name)
                return
-            cpu = self.cell_config.cpuFromCell(self.target)
-            cell_name = self.getTopComponentName(cpu)
             debug_tid, dumb = self.context_manager[self.target].getDebugTid() 
             if debug_tid is None:
                 cpu, comm, tid = self.task_utils[self.target].curThread() 
@@ -6145,9 +6154,13 @@ class GenMonitor():
     def annotateInstructTrace(self, fname):
         instructTraceAnnotate.InstructTraceAnnotate(self, fname, self.lgr)
 
-    def debugIfNot(self):
+    def debugIfNot(self, track_threads=True):
         ''' warning, assumes current tid is the one to be debugged. '''
         self.lgr.debug('debugIfNot')
+        if not track_threads:
+            # TBD fix this hack.  confusing since track_threads is a dict
+            self.lgr.debug('genMonitor debugIfNot track_threads set to None')
+            self.track_threads = None
         self.rmDebugWarnHap()
         if self.bookmarks is None:
             cpu, comm, this_tid = self.task_utils[self.target].curThread() 
@@ -6211,8 +6224,11 @@ class GenMonitor():
         tid = self.getTID()
         self.lgr.debug('watchExit tid:%s' % tid)
         self.watchingExitTIDs.append(tid)
-        self.context_manager[self.target].watchExit(tid=tid)
-        self.context_manager[self.target].setExitCallback(self.procExitCallback)
+        self.exit_watch[self.target].watchExit(tid=tid)
+        self.exit_watch[self.target].setExitCallback(self.procExitCallback)
+        # set haps on exit syscalls
+        cpu = self.cell_config.cpuFromCell(self.target)
+        self.debugExitHap(context=cpu.current_context)
 
     def procExitCallback(self):
         SIM_break_simulation('proc exit')

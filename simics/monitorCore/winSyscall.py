@@ -1994,11 +1994,11 @@ class WinSyscall():
         self.top.recordStackClone(tid, -1)
 
     def watchData(self, exit_info):
-        if (self.break_simulation or self.linger) and self.dataWatch is not None:
-            #self.lgr.debug('winSyscall watchData True')
+        if (self.break_simulation or self.linger) and (self.dataWatch is not None or self.name == 'runToIO'):
+            self.lgr.debug('winSyscall watchData True')
             return True
         else:
-            #self.lgr.debug('winSyscall watchData False break_sim %r  linger %r' % (self.break_simulation, self.linger))
+            self.lgr.debug('winSyscall watchData False break_sim %r  linger %r' % (self.break_simulation, self.linger))
             return False
 
     def genericCallParams(self, syscall_info, exit_info, callname):
@@ -2271,7 +2271,7 @@ class WinSyscall():
                             exit_info.count, exit_info.count_addr, exit_info.delay_count_addr, send_string)
                 self.lgr.debug(trace_msg)
                 frame_string = taskUtils.stringFromFrame(frame)
-                self.lgr.debug(frame_string)
+                self.lgr.debug('winSyscall tid:%s frame: %s' % (tid, frame_string))
                 do_async_io = True
 
             else:
@@ -2284,7 +2284,7 @@ class WinSyscall():
         #elif op_cmd == 'TCP_FASTOPEN':
         #    trace_msg = trace_msg+' '+to_string
 
-        #self.lgr.debug('winSyscall socket check call params')
+        self.lgr.debug('winSyscall socket check call %d params' % len(self.call_params))
         for call_param in self.call_params:
             #self.lgr.debug('winSyscall %s op_cmd: %s subcall is %s handle is %s match_param is %s call_param.name is %s call_list: %s' % (self.name, op_cmd, call_param.subcall, str(exit_info.old_fd), str(call_param.match_param), call_param.name, str(self.call_list)))
             if self.call_list is not None and (op_cmd in self.call_list or call_param.subcall == op_cmd)  and type(call_param.match_param) is int and \
@@ -2315,6 +2315,7 @@ class WinSyscall():
                 self.lgr.debug('winSyscall parse socket call %s is runToReceive append call_param.match_param %s' % (op_cmd, call_param.match_param))
                 exit_info.call_params.append(call_param)
             elif call_param.name == 'runToIO' and type(call_param.match_param) is int:
+                # if we matched the FD param, we would have been elsewhere?
                 exit_info = None
             elif call_param.name == 'runToCall':
                 if self.call_list is not None and (op_cmd not in self.call_list):
@@ -2333,13 +2334,16 @@ class WinSyscall():
                         SIM_break_simulation('stop_on_call') 
         
         if do_async_io and exit_info is not None: 
+            self.lgr.debug('winSyscall do_asynch_io and exit_info not none, count %d' % exit_info.count)
             if exit_info.count > 0:
                 exit_info.asynch_handler = winDelay.WinDelay(self.top, self.cpu, tid, comm, exit_info, exit_info.sock_addr,
                       self.mem_utils, self.context_manager, self.traceMgr, exit_info.socket_callname, self.kbuffer, 
                       exit_info.old_fd, exit_info.count, self.stop_action, self.lgr)
                 if self.watchData(exit_info):
-                    self.lgr.debug('doing winDelay.setDataWatch, maybe')
+                    self.lgr.debug('winSyscall do_asynch doing winDelay.setDataWatch, maybe')
                     exit_info.asynch_handler.setDataWatch(self.dataWatch, exit_info.syscall_instance.linger) 
+                else:
+                    self.lgr.debug('winSyscall do_asynch_io but watchData says no')
         return op_cmd, trace_msg
 
     def checkMatchParams(self, call_name, sock_struct, exit_info):

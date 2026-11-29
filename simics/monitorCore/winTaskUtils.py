@@ -1244,11 +1244,16 @@ class WinTaskUtils():
     def showThreads(self):
         thread_dict = self.findThreads()
         for thread_id in thread_dict:
-            state = self.mem_utils.readByte(self.cpu, thread_dict[thread_id]+self.THREAD_STATE)
-            if state in range(len(THREAD_STATES)):
-                print('thread_id: %s  rec: 0x%x state: %s' % (thread_id, thread_dict[thread_id], THREAD_STATES[state]))
+            if self.THREAD_STATE is not None:
+                state = self.mem_utils.readByte(self.cpu, thread_dict[thread_id]+self.THREAD_STATE)
+                if state in range(len(THREAD_STATES)):
+                    print('thread_id: %s  rec: 0x%x state: %s' % (thread_id, thread_dict[thread_id], THREAD_STATES[state]))
+                else:
+                    print('thread_id: %s  rec: 0x%x state: 0x%x' % (thread_id, thread_dict[thread_id], state))
             else:
-                print('thread_id: %s  rec: 0x%x state: 0x%x' % (thread_id, thread_dict[thread_id], state))
+                # TBD remove this when fixed
+                print('thread_id: %s  rec: 0x%x do not yet have state offset' % (thread_id, thread_dict[thread_id]))
+     
         print('%d threads' % (len(thread_dict)))
 
     def showTidsForComm(self, comm):
@@ -1261,12 +1266,14 @@ class WinTaskUtils():
                 thread_dict = self.tidDictFromProcRec(ts)
                 for thread_id in thread_dict:
                     tid = '%d-%d' % (pid, thread_id)
-                    state = self.mem_utils.readByte(self.cpu, thread_dict[thread_id]+self.THREAD_STATE)
-                    if state in range(len(THREAD_STATES)):
-                        print('%s %s' % (tid, THREAD_STATES[state]))
+                    if self.THREAD_STATE is not None:
+                        state = self.mem_utils.readByte(self.cpu, thread_dict[thread_id]+self.THREAD_STATE)
+                        if state in range(len(THREAD_STATES)):
+                            print('%s %s' % (tid, THREAD_STATES[state]))
+                        else:
+                            print('%s 0x%x' % (tid, state))
                     else:
-                        print('%s 0x%x' % (tid, state))
-
+                        print('%s' % (tid))
     def getSystemProcRec(self):
         retval = None
         self.lgr.debug('winTaskUtils getSystemProcRec call getTaskStructs')

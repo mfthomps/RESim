@@ -502,6 +502,11 @@ class DataWatch():
         else:
             pass
 
+    def addHapAlone(self, ret_to):
+        proc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, ret_to, 1, 0)
+        self.stack_buf_hap[ret_to] = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.stackBufHap, None, proc_break, 'dataWatch_stack_buf_hap')
+        self.lgr.debug('dataWatch addHapAlone added stack_buf_hap[0x%x] %d' % (ret_to, self.stack_buf_hap[ret_to]))
+
     def manageStackBuf(self, index_list, ret_to):
         if ret_to is not None:
             eip = self.top.getEIP(self.cpu)
@@ -512,9 +517,7 @@ class DataWatch():
             self.lgr.debug('DataWatch manageStackBuf stack buffer, set a break at 0x%x to delete this range on return' % ret_to)
             if ret_to not in self.stack_buffers:
                 self.stack_buffers[ret_to] = []
-                proc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, ret_to, 1, 0)
-                self.stack_buf_hap[ret_to] = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.stackBufHap, None, proc_break, 'dataWatch_stack_buf_hap')
-                self.lgr.debug('dataWatch manageStackBuf added stack_buf_hap[0x%x] %d' % (ret_to, self.stack_buf_hap[ret_to]))
+                SIM_run_alone(self.addHapAlone, ret_to)
             else:
                 self.lgr.debug('dataWatch manageStackBuf eip 0x%x already in stack_buffers, no hap set' % ret_to)
                 pass
@@ -5576,7 +5579,8 @@ class DataWatch():
                             self.setRange(new_start, newlen, no_extend=True)
                     # redo data watch breaks
                     self.stopWatch()
-                    self.watch()
+                    self.lgr.debug('dataWatch subRange, call watch, but alone.')
+                    SIM_run_alone(self.watch, False)
                 else:
                     #self.lgr.debug('dataWatch subRange, do not remove, no overlap, start 0x%x end 0x%x  addr 0x%x trans_size 0x%x' % (start, end, addr, trans_size))
                     pass
