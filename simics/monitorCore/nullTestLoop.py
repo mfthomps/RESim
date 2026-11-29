@@ -76,8 +76,8 @@ class NullTestLoop():
                             if op1_addr == self.eip:
                                 loop_exit = next_eip + next_instruct[0] 
                                 self.lgr.debug('nullTestLoop is loop.  Exit addr is 0x%x'  % loop_exit)
-                                self.setExitBreak(loop_exit)
-                                self.data_watch.stopWatch()
+                                SIM_run_alone(self.setExitBreak, loop_exit)
+                                self.data_watch.stopWatch(immediate=False)
                                 retval = True
                             else:
                                 return retval
