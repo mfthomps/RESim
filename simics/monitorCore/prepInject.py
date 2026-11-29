@@ -37,7 +37,7 @@ State information includes instruction address of the syscall and the return add
 along with the address of the read buffer.
 '''
 class PrepInject():
-    def __init__(self, top, cpu, cell_name, fd, snap_name, count, mem_utils, lgr, commence=None):
+    def __init__(self, top, cpu, cell_name, fd, snap_name, count, mem_utils, lgr, commence=None, norev=False):
         self.cpu = cpu
         self.cell_name = cell_name
         self.fd = fd
@@ -46,6 +46,7 @@ class PrepInject():
         self.lgr = lgr
         self.mem_utils = mem_utils
         self.snap_name = snap_name
+        self.norev = norev
         self.call_ip = None
         self.return_ip = None
         self.select_call_ip = None
@@ -234,6 +235,9 @@ class PrepInject():
 
     def instrumentIO(self, callname):
         self.lgr.debug("prepInject in instrument IO, callname is %s" % callname);
+        if self.norev:
+            self.lgr.debug("prepInject in instrument IO. norev set, set debug and enable reverse")
+            self.top.debugIfNot()
         if self.top.isWindows():
             self.lgr.debug("prepInject in instrument IO")
             if callname in ['GET_PEER_NAME']:
