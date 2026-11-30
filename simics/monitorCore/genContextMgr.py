@@ -1617,7 +1617,7 @@ class GenContextMgr():
 
     def getWatchTids(self):
         ''' return list of tids we are watching.  Note we may instead be just watching tasks exits, which do not show up in this list. '''
-        self.lgr.debug('getWatchTids len of task_rec_bp is %d  watch_rec_list is %d' % (len(self.task_rec_bp.keys()), len(self.watch_rec_list)))
+        self.lgr.debug('getWatchTids len watch_rec_list is %d' % (len(self.watch_rec_list)))
         #return self.task_rec_bp.keys()
         return self.watch_rec_list.values()
 
