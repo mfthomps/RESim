@@ -45,6 +45,7 @@ import stopFunction
 import writeData
 import resimUtils
 import defaultConfig
+import aflPath
 #import tracemalloc
 from simics import *
 RESIM_MSG_SIZE=80
@@ -371,7 +372,11 @@ class AFL():
                     self.lgr.debug('afl Relative path given, guessing you mean %s' % prog_path)
                 else:
                     prog_path = self.fname
-
+            meta_file = aflPath.getAFLMeta()
+            with open(meta_file, 'r+') as fh:
+                meta_data = json.load(fh)
+                meta_data['fname'] = prog_path
+                fh.write(json.dumps(meta_data))
             self.coverage = self.top.getCoverage()
             if self.coverage is None:
                 self.lgr.error('Failed to get coverage.')
