@@ -197,8 +197,21 @@ def runAFLTilRestart(args, lgr):
         os.makedirs(afl_out)
     except:
         pass
+
     meta_content = {}
-    meta_file = os.path.join(afl_out, 'meta.json')
+    prog_path = None
+    if args.fname is not None:
+        target_cell = None
+        if args.target is not None and ':' in args.target:
+            target_cell = args.target.split(':')[0]
+        if target_cell is not None:
+            root_prefix = resimUtils.getIniTargetValue(args.ini, 'RESIM_ROOT_PREFIX', target=target_cell)
+        else:
+            root_prefix = resimUtils.getIniTargetValue(args.ini, 'RESIM_ROOT_PREFIX')
+        full_with_prefix = resimUtils.getFullPath(args.fname, args.ini, lgr=lgr)
+        prog_path = full_with_prefix[len(root_prefix)+1:]
+        meta_content['fname'] = prog_path
+    meta_file = aflPath.getAFLMeta(afl_name)
     args_dict = vars(args)
     meta_content['afl_cmd'] = args_dict
     snap_path = resimUtils.getSnapPathFromIni(args.ini)
