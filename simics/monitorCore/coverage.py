@@ -849,7 +849,7 @@ class Coverage():
                 self.backstop.setFutureCycle(self.backstop_cycles, now=False)
             if self.jumpers is not None and this_addr in self.jumpers:
                 self.cpu.iface.int_register.write(self.pc_reg, self.jumpers[this_addr])
-            #self.lgr.debug('coverage bbHap 0x%x in del_breaks, return' % this_addr)
+            #self.lgr.debug('coverage bbHap 0x%x in hit_255, return' % this_addr)
             return
         if this_addr in self.suspend_start_end:
             self.lgr.debug('coverage bbHap hit suspend start at 0x%x, disable all breaks' % this_addr)
@@ -948,6 +948,7 @@ class Coverage():
                     if self.jumpers is None or this_addr not in self.jumpers:
                         SIM_disable_breakpoint(break_num)
                         self.re_enable_bp.append(break_num)
+                    #self.lgr.debug('high hit break_num %d count index %d 0x%x' % (break_num, index, this_addr))
                     #if True:
                     #    ''' Current strategy is to assume deleting breaks is just as bad as hitting saturated breaks.  consider before 
                     #        prematurely optimizing'''
@@ -1309,7 +1310,7 @@ class Coverage():
                             self.lgr.debug('coverage enableCoverage line %s' % line)
                             if line.startswith('#'):
                                 continue
-                            value = int(line, 16)
+                            value = int(line.split()[0], 16)
                             self.lgr.debug('coverage enableCoverage dead_file entry 0x%x' % value)
                             self.dead_list.append(value)
                     #for addr in self.dead_list:
