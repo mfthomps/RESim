@@ -5908,7 +5908,7 @@ class GenMonitor():
         if afl_mode:
             self.disable_reverse = True
         play = playAFL.PlayAFL(self, this_cpu, cell_name, self.back_stop[target_cell], no_cover,
-              self.mem_utils[self.target], dfile, self.run_from_snap, self.context_manager[target_cell],
+              self.mem_utils[self.target], dfile, self.run_from_snap, self.context_manager[target_cell], self.exit_watch[target_cell],
               self.cfg_file, self.lgr, packet_count=n, stop_on_read=sor, linear=linear, create_dead_zone=dead, afl_mode=afl_mode, 
               crashes=crashes, parallel=parallel, only_thread=only_thread, target_cell=target_cell, target_proc=target_proc, 
               repeat=repeat, fname=fname, targetFD=targetFD, count=count, trace_all=trace_all, no_page_faults=no_page_faults,
@@ -5963,7 +5963,7 @@ class GenMonitor():
             self.debugTidGroup(tid, to_user=False)
             self.aflPlay = playAFL.PlayAFL(self, cpu, cell_name, self.back_stop[self.target], self.coverage,
                   self.mem_utils[self.target], self.dataWatch[self.target], target, self.run_from_snap, self.context_manager[self.target], 
-                  self.lgr, packet_count=n, stop_on_read=sor)
+                  self.exit_watch[self.target], self.lgr, packet_count=n, stop_on_read=sor)
         if self.aflPlay is not None:
             self.aflPlay.go(findbb=bb)
 

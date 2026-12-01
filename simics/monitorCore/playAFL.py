@@ -42,7 +42,7 @@ import json
 
 class PlayAFL():
     def __init__(self, top, cpu, cell_name, backstop, no_cover, mem_utils, dfile,
-             snap_name, context_manager, cfg_file, lgr, packet_count=1, stop_on_read=False, linear=False,
+             snap_name, context_manager, exit_watch, cfg_file, lgr, packet_count=1, stop_on_read=False, linear=False,
              create_dead_zone=False, afl_mode=False, crashes=False, parallel=False, only_thread=False, target_cell=None, target_proc=None,
              fname=None, repeat=False, targetFD=None, count=1, trace_all=False, no_page_faults=False, show_new_hits=False, diag_hits=False,
              search_list=None, commence_params=None, watch_rop=False, primer=None, run=True):
@@ -60,6 +60,7 @@ class PlayAFL():
         self.cpu = cpu
         # mem_utils is instance for cell whose coverage is to be tracked
         self.context_manager = context_manager
+        self.exit_watch = exit_watch
         self.cell_name = cell_name
         self.lgr = lgr
         self.afl_mode = afl_mode
@@ -536,6 +537,10 @@ class PlayAFL():
     def goAlone(self, clear_hits):
         self.write_data = None
         self.current_packet=1
+        if self.index < 0:
+            first_go = True
+        else:
+            first_go = False
         if not self.repeat:
             self.index += 1
         else:
@@ -628,28 +633,33 @@ class PlayAFL():
             if self.trace_all:
                 self.lgr.debug('playAFL goAlone call traceAll')
                 self.top.traceAll()
-
-            if self.afl_mode: 
-                if self.coverage is not None:
-                    if self.repeat is False or self.repeat_counter > 1:
-                        self.lgr.debug('playAFL goAlone call watchExits')
-                        self.coverage.watchExits(callback=self.reportExit, suspend_callback=self.reportSuspend, tid=self.target_tid)
+            if first_go:
+                if self.afl_mode: 
+                    if self.coverage is not None:
+                        if self.repeat is False or self.repeat_counter > 1:
+                            self.lgr.debug('playAFL goAlone call watchExits')
+                            self.coverage.watchExits(callback=self.reportExit, suspend_callback=self.reportSuspend, tid=self.target_tid)
+                    else:
+                        self.lgr.error('playAFL afl_mode but not coverage?')
+                        return
+                elif self.coverage is not None:
+                    self.coverage.watchExits(callback=self.reportExit, suspend_callback=self.reportSuspend, tid=self.target_tid)
                 else:
-                    self.lgr.error('playAFL afl_mode but not coverage?')
-                    return
-            elif self.coverage is not None:
-                self.coverage.watchExits(callback=self.reportExit, suspend_callback=self.reportSuspend, tid=self.target_tid)
+                    self.exit_watch.watchGroupExits()
+                    self.exit_watch.setExitCallback(self.reportExit)
+                if self.dfile != 'oneplay':
+                    self.top.setExitCallback(self.reportExit)
+                if not self.afl_mode:
+                    self.lgr.debug('playAFL goAlone call watch tasks target tid %s' % self.target_tid)
+                    self.context_manager.watchTasks(tid=self.target_tid)
+                elif not self.linear:
+                    self.lgr.debug('playAFL goAlone afl mode and not linear, restore default context')
+                    self.context_manager.restoreDefaultContext()
+                self.exit_watch.saveOriginal()
+
             else:
-                self.context_manager.watchGroupExits()
-                self.context_manager.setExitCallback(self.reportExit)
-            if self.dfile != 'oneplay':
-                self.top.setExitCallback(self.reportExit)
-            if not self.afl_mode:
-                self.lgr.debug('playAFL goAlone call watch tasks target tid %s' % self.target_tid)
-                self.context_manager.watchTasks(tid=self.target_tid)
-            elif not self.linear:
-                self.lgr.debug('playAFL goAlone afl mode and not linear, restore default context')
-                self.context_manager.restoreDefaultContext()
+                self.exit_watch.restoreOriginal()
+
             #if self.stop_hap is None:
             #    self.stop_hap = self.top.RES_add_stop_callback(self.stopHap,  None)
 
