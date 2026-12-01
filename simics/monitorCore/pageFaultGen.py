@@ -390,7 +390,7 @@ class PageFaultGen():
             return
         self.faulted_pages[tid].append(fault_addr)
 
-        self.lgr.debug('pageFaultHap for %s (%s)  faulting address: 0x%x eip: 0x%x cycle: 0x%x context:%s user_eip: 0x%x' % (tid, comm, fault_addr, cur_pc, self.cpu.cycles, self.cpu.current_context, self.user_eip))
+        #self.lgr.debug('pageFaultHap for %s (%s)  faulting address: 0x%x eip: 0x%x cycle: 0x%x context:%s user_eip: 0x%x' % (tid, comm, fault_addr, cur_pc, self.cpu.cycles, self.cpu.current_context, self.user_eip))
 
         #self.lgr.debug('pageFaultHap for %s (%s) at 0x%x  faulting address: 0x%x' % (tid, comm, eip, fault_addr))
         #self.lgr.debug('len of faulted pages is now %d' % len(self.faulted_pages))
@@ -415,7 +415,8 @@ class PageFaultGen():
                 # user space page fault
                 instruct = SIM_disassemble_address(self.cpu, self.user_eip, 1, 0)
                 if fault_addr == 0 and 'gs:[' in instruct[1] and self.top.isWindows(target=self.target):
-                    self.lgr.debug('pageFaultGen user_eip 0x%x %s got zero, windows special case? Ignore' % (self.user_eip, instruct[1]))
+                    #self.lgr.debug('pageFaultGen user_eip 0x%x %s got zero, windows special case? Ignore' % (self.user_eip, instruct[1]))
+                    pass
                 else:
                     self.pending_faults[tid] = prec
                     if self.mode_hap is None:
