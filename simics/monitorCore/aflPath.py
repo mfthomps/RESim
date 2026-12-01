@@ -33,6 +33,11 @@ def getAFLSeeds():
         print('No AFL_DATA') 
     return afl_dir
 
+def getAFLMeta(target):
+    afl_out = getAFLOutput()
+    meta_file = os.path.join(afl_out, target, 'meta.json')
+    return meta_file
+
 def getGlobMask(target, index, instance, which, host=None, sync=False):
     retval = None
     this_host = getHost()
