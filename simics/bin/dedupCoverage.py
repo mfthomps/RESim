@@ -76,9 +76,11 @@ def getQFile(f):
         return queue
                 
 
-def checkFileFirst(f, udp_header, hit_dict, args, prefix):
-    ''' Populate the hit_dict with a json of hits for each file.  
-    get its corresponding queue file '''
+def checkFileFirst(f, udp_header, args, prefix, first_dict, tossed_list):
+    ''' Populate the first_dict with a json of hits for each file.  
+    get its corresponding queue file. return True if we tossed any'''
+    retval = False
+   
     queue = getQFile(f)
     if queue is not None:
  
@@ -104,37 +106,62 @@ def checkFileFirst(f, udp_header, hit_dict, args, prefix):
             else:
                 exit(1)
 
-        # Is there already a hit_dict entry having the exact same hits?
+        # Is there already a first_dict entry having the exact same hits?
         numhits = len(hits)
-        gotone = None
-        for item in hit_dict:
-            if len(hit_dict[item]) == numhits: 
-                if listMatch(hit_dict[item], hits):
-                    #print('hits in %s matches %s' % (item, f))
-                    gotone = item
-                    break
+        gotmatch = None
+        orig_seed = ',orig:'
+        if orig_seed not in f:
+            for item in first_dict:
+                if item == f:
+                    continue
+                if first_dict[item] is not None and len(first_dict[item]) == numhits: 
+                    if listMatch(first_dict[item], hits):
+                        #print('\thits in item %s matches f %s' % (item, f))
+                        gotmatch = item
+                        break
 
         rel_path = aflPath.getRelativePath(f, args.target)
         #print('rel_path is %s' % rel_path)
-        if gotone is None or ',orig:' in rel_path:
-            #print('new hit list %d hits %s' % (numhits, rel_path))
-            hit_dict[rel_path] = hits
-        else:
-            #print('%s hits already in %s' % (rel_path, gotone))
-            full = os.path.join(prefix, rel_path)
-            this_count = 0
-            if udp_header is not None:
-                with open(full, 'br') as fh:
-                    data = fh.read()
-                    this_count = data.count(udp_header)
-            if udp_count < this_count:
-                #print('but this one has fewer UDP headers so replace it path %s' % rel_path)
-                del hit_dict[gotone]
-                hit_dict[rel_path] = hits
-            elif queue_len < os.path.getsize(full):
-                #print('but this one is smaller, so replace it path %s' % rel_path)
-                del hit_dict[gotone]
-                hit_dict[rel_path] = hits
+        if True:
+            if (gotmatch is None or orig_seed in rel_path): 
+                if f not in first_dict:
+                    #print('\tnew hit list %d hits %s gotmatch %s' % (numhits, rel_path, gotmatch))
+                    #hit_dict[rel_path] = hits
+                    first_dict[f] = hits
+            else:
+                #print('\t%s %d hits already in gotmatch %s' % (rel_path, numhits, gotmatch))
+                full = os.path.join(prefix, rel_path)
+                this_count = 0
+                if udp_header is not None:
+                    with open(full, 'br') as fh:
+                        data = fh.read()
+                        this_count = data.count(udp_header)
+                if udp_count < this_count and orig_seed not in gotmatch:
+                    #print('\t\tbut this one has fewer UDP headers so replace it path %s' % rel_path)
+                    first_dict[gotmatch] = None
+                    #print('\t\tremoved first_dict[%s] udp' % gotmatch)
+                    #hit_dict[rel_path] = hits
+                    first_dict[f] = hits
+                    tossed_list.append(gotmatch) 
+                    retval = True
+                elif queue_len < os.path.getsize(full) and orig_seed not in gotmatch:
+                    #print('\t\tbut this one is smaller, so replace it path %s' % rel_path)
+                    first_dict[gotmatch] = None
+                    #print('\t\tremoved first_dict[%s] queue len' % gotmatch)
+                    #hit_dict[rel_path] = hits
+                    first_dict[f] = hits
+                    tossed_list.append(gotmatch)
+                    retval = True
+                elif f in first_dict and first_dict[f] is not None:
+                    #print('\t\tXXXXXduplicate size and hits removed %s from first_dict' % f)
+                    first_dict[f] = None
+                    tossed_list.append(f)
+                    retval = True
+                else:
+                    #print('\t\t-----duplicate size and hits %s already removed from first_dict' % f)
+                    pass
+      
+    return retval
 
 def checkMulti(flist, all_hits, udp_header, hit_dict): 
     ''' find multi-udp sessions that led to new hits '''
@@ -212,7 +239,7 @@ def rmSubsets(f):
     f_hits = list(hit_dict[f])
     f_size = len(f_hits)
     #print('index %d, remaining_index[%d] is %d' % (index, index, remaining_array[index]))
-    if remaining_array[index] != 0:
+    if remaining_array[index] != 0 and ',orig:' not in f:
         for this_f in flist:
             if this_f == f:
                 continue
@@ -229,24 +256,47 @@ def rmSubsets(f):
                     did_orig_basenames.append(basename)
                 continue
             got_dif = False
-            ''' is there a hit in this dict that is not in f? '''
-            for hit in hit_dict[this_f]:
+            ''' if all the hits in f are found in this_f, then remove f '''
+            first_match = None 
+            hit_dict_list = []
+            for hit in f_hits:
                 if hit not in all_hits:
                     all_hits.append(hit)
-                if hit not in f_hits:
+                if hit not in hit_dict[this_f]:
                     got_dif = True
                     break
+                elif first_match is None:
+                    hit_dict_list = list(hit_dict[this_f].keys())
+                    first_match = hit_dict_list.index(hit)
+                    #print('\t first_match %d len of hit_dict_list %d' % (first_match, len(hit_dict_list)))
+            if not got_dif and len(f_hits) < len(hit_dict_list):
+                # already accounted for matched sizes in checkFileFirst
+                end = first_match + len(f_hits)
+                therange = hit_dict_list[first_match:end]
+                if not listMatch(f_hits, therange):
+                    got_dif = True
+                    #print('was a subset, but order differed between f %s (len %d) and this_f %s (len %d) first_match %d end %d' % (f, len(f_hits), this_f, len(hit_dict_list), first_match, end))
             if not got_dif:
-                ''' no hits in this_f that are not in f, remove this_f'''
-                this_f_size = len(hit_dict[this_f])
-                delta = f_size - this_f_size
-                if delta > this_f_size:
-                    #print('no hits in %s (this_f) that are not in %s (f), however size diff %d is greater than size of this_f %d' % (this_f, f, delta, this_f_size))
-                    pass
+                ''' no hits in f that are not in this_f, remove f'''
+                #this_f_size = len(hit_dict[this_f])
+                #delta = f_size - this_f_size
+                #if delta > this_f_size:
+                #    print('no hits in %s (this_f) that are not in %s (f), however size diff %d is greater than size of this_f %d' % (this_f, f, delta, this_f_size))
+                #    pass
+                #else:
+                if len(hit_dict[this_f]) > len(f_hits):
+                    #print('no hits in %s (f) that are not in %s (this_f), remove f' % (f, this_f))
+                    remaining_array[index] = 0
+                    break
                 else:
-                    #print('no hits in %s (this_f) that are not in %s (f), remove this_f' % (this_f, f))
-                    remaining_array[this_f_index] = 0
-    print('done with %s' % f)
+                    #did_match = listMatch(f_hits, hit_dict[this_f])
+                    #print('no hits in %s (f) that are not in %s (this_f) but sizes %d %d match: %r' % (f, this_f, len(f_hits), len(hit_dict[this_f]), did_match))
+                    pass
+
+    #if remaining_array[index] != 0:
+    #    print('done with %s  IS GOOD index %d' % (f, index))
+    #else:
+    #    print('done with %s  WAS REMOVED index %d' % (f, index))
     return all_hits
 
 def main():
@@ -271,11 +321,31 @@ def main():
 
     ''' populate the hit_dict for each coverage file '''
     print('%d files in coverage list' % len(flist))
-    for f in flist:
-        #print('call checkFile for %s' % f)
-        checkFileFirst(f, udp_header, hit_dict, args, prefix)
+    done = False
+    loop = 0
+    first_dict = {}
+    tossed_list = []
+    while not done:
+        loop += 1
+        any_remove = False
+        for f in flist:
+            if f in tossed_list:
+                continue
+            #print('loop %d call checkFile for %s' % (loop, f))
+            did_remove = checkFileFirst(f, udp_header, args, prefix, first_dict, tossed_list)
+            any_remove = any_remove | did_remove
+        if not any_remove:
+            print('Out of loop after %d iterations' % loop)
+            done = True
+        if loop > 100:
+           print('too many checkFileFirst loops, bail')
+           break
 
+    for item in first_dict:
+        if first_dict[item] is not None:
+            hit_dict[item] = first_dict[item]
     print('after first pass %d paths' % len(hit_dict))
+    #exit(0) 
     ''' remove subsets '''
     remove_set = []
     all_hits = []
@@ -289,10 +359,13 @@ def main():
     print('num_cpus is %d' % num_cpus)
     with Pool(num_cpus) as p:
         results = p.map(rmSubsets, flist)
+
     for hit_list in results:
         for hit in hit_list:
             if hit not in all_hits:
                 all_hits.append(hit)
+
+    index = 0
 
     for index in range(len(remaining_array)):
         if remaining_array[index] == 0:
