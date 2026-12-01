@@ -13,22 +13,32 @@ def main():
     parser = argparse.ArgumentParser(prog='heavyHitters', description='Find blocks with the most hits in a log file')
     parser.add_argument('log', action='store', help='The log to search.')
     parser.add_argument('count', type=int, action='store', help='The number of blocks to display.')
+    parser.add_argument('-l', '--linear', action='store_true', help='record linear addresses.')
     args = parser.parse_args()
     counts = {}
     with open(args.log) as fh:
         for line in fh:
             if 'coverage bbHap addr' in line:
                 parts = line.split()
-                phys_s = parts[-7]
-                if phys_s.endswith(','):
-                    phys_s = phys_s[:-1]
-                phys =  int(phys_s, 16)
-                #offset =  int(parts[-5], 16)
-                #addr = linear - offset
-                if phys not in counts:
-                    counts[phys] = 1
+                if args.linear:
+                    #offset = int(parts[-5], 16)
+                    linear = int(parts[-3], 16)
+                    #addr = linear - offset
+                    if linear not in counts:
+                        counts[linear] = 1
+                    else:
+                        counts[linear] += 1
                 else:
-                    counts[phys] += 1
+                    phys_s = parts[-7]
+                    if phys_s.endswith(','):
+                        phys_s = phys_s[:-1]
+                    phys =  int(phys_s, 16)
+                    #offset =  int(parts[-5], 16)
+                    #addr = linear - offset
+                    if phys not in counts:
+                        counts[phys] = 1
+                    else:
+                        counts[phys] += 1
     sorted_hits = sorted(counts.items(), key=lambda x:x[1], reverse=True)
     num = 0
     outlist = []
