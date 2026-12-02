@@ -24,10 +24,10 @@ class FileWatch():
         self.outfile = outfile
 
 class TraceProcs():
-    def __init__(self, cell_name, context_manager, task_utils, lgr, run_from_snap=None):
+    def __init__(self, cell_name, exit_watch, task_utils, lgr, run_from_snap=None):
         self.lgr = lgr
         self.cell_name = cell_name
-        self.context_manager = context_manager
+        self.exit_watch = exit_watch
         self.task_utils = task_utils
         ''' dict of Pinfo indexed by tid '''
         self.plist = {}
@@ -172,7 +172,7 @@ class TraceProcs():
         elif comm is not None:  
             self.plist[tid].prog = comm
         if self.watch_all_exits:
-            self.context_manager.watchExit(tid = tid)
+            self.exit_watch.watchExit(tid = tid)
         return True
 
     def setName(self, tid, prog, args, quiet=True):
@@ -507,7 +507,7 @@ class TraceProcs():
         self.lgr.debug('traceProcs watchAllExits for %d tids' % len(self.plist))
         self.cleanProcs()
         for tid in self.plist:
-            self.context_manager.watchExit(tid=tid)
+            self.exit_watch.watchExit(tid=tid)
         self.watch_all_exits = True
 
     def cleanProcs(self):
