@@ -76,15 +76,19 @@ class TargetFS():
                 path = path[7:]
                 if lgr is not None:
                     lgr.debug('TargetFS getFull not relative changed to %s' % path) 
-            elif path.startswith('/'):
-                path = path[1:]
             elif '/' not in path and path in self.file_cache:
                 return self.file_cache[path] 
 
             if self.root_prefix is None or self.root_prefix.lower() == 'none':
                 lgr.debug('TargetFS getFull no root prefix, maybe just the driver')
                 return None
-            full = os.path.join(self.root_prefix, path)
+
+            if path.startswith(self.root_prefix):
+                full = path
+            else:
+                if path.startswith('/'):
+                    path = path[1:]
+                full = os.path.join(self.root_prefix, path)
             if lgr is not None:
                 lgr.debug('TargetFS full is %s' % full)
             if os.path.islink(full):
