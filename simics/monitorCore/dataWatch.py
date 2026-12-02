@@ -253,6 +253,9 @@ class DataWatch():
         self.strtok_ptr = None
         self.ignore_entry_cycle = None
         self.force_logical = False
+    
+        self.buf_remain_start = None
+        self.buf_remain_end = None
 
     def resetState(self):
         self.lgr.debug('resetState')
@@ -612,6 +615,8 @@ class DataWatch():
             else:
                 self.lgr.warning('dataWatch setRange NOT large length given %d, setting len of read buffer to that.' % (max_len)) 
                 my_len = max_len
+                self.buf_remain_start = start + length 
+                self.buf_remain_end = start + my_len - 1
 
         self.lgr.debug('DataWatch set range start 0x%x watch length 0x%x actual count %d back_stop: %r total_read %d fd: %s callback: %s' % (start, 
                my_len, length, backstop, self.total_read, str(fd), str(self.read_limit_callback)))
@@ -5247,6 +5252,11 @@ class DataWatch():
                     self.lgr.debug('cheapReuse, looks like setting buffer values to zero in arm 0x%x %s' % (eip, instruct[1]))
                     self.rmRange(addr)
                     retval = True
+        if not retval:
+            if self.buf_remain_start is not None and addr >= self.buf_remain_start and addr <= self.buf_remain_end:
+                self.lgr.debug('cheapReuse was write to buffer remainder, remove the subrange')
+                self.rmSubRange(addr, size)
+                retval = True
          
         if not retval:
             # these cases do not remove a buffer, while those above do.
@@ -5362,7 +5372,7 @@ class DataWatch():
                 
             elif (mem_stuff.fun in allocators or mem_stuff.fun in missed_deallocate) and op_type == Sim_Trans_Store:
                 self.rmRange(addr)
-                self.lgr.debug('DataWatch lookForMemstuff buffer mod in allocator or missed deallocate, assume we missed a free and remove it 0x%x' % addr)
+                self.lgr.debug('DataWatch lookForMemstuff buffer mod in allocator %s or missed deallocate, assume we missed a free and remove it 0x%x' % (mem_stuff.fun, addr))
                 retval = True
             else:
                 if mem_stuff.ret_addr is not None and mem_stuff.called_from_ip is not None:
