@@ -40,6 +40,7 @@ def findRegValue(reg, instruct_history, decode, mem_utils, cpu, lgr):
         retval = None
         done = False
         while not done:
+            #lgr.debug('reWatch, findRegValue len instruct_history is %d' % len(instruct_history))
             if len(instruct_history) == 0:
                 lgr.debug('reWatch, findRegValue no instructions in history, done')
                 break
@@ -50,7 +51,7 @@ def findRegValue(reg, instruct_history, decode, mem_utils, cpu, lgr):
                 op2, op1 = decode.getOperands(instruct[1])
                 if op1 == reg:
                     lgr.debug('reWatch, findRegValue our reg, getaddr from %s' % op2)
-                    cmp_addr = decode.getAddressFromOperand(cpu, self.mem_utils, op2, lgr)
+                    cmp_addr = decode.getAddressFromOperand(cpu, mem_utils, op2, lgr)
                     if cmp_addr is not None:
                         if instruct[1].startswith('ldrb'):
                             lgr.debug('reWatch, findRegValue got cmp_addr 0x%x' % cmp_addr)
