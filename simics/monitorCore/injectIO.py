@@ -400,6 +400,7 @@ class InjectIO():
                         if not self.mem_utils.isKernel(self.addr):
                             #self.dataWatch.setRange(self.addr, bytes_wrote, 'injectIO', backstop=False, recv_addr=self.addr, max_len = self.max_len)
                             self.dataWatch.setRange(self.addr, bytes_wrote, 'injectIO', backstop=False, recv_addr=self.addr, max_len = self.orig_max_len, data_stream=True)
+                            self.lgr.debug('wtf called set with false')
                             if self.addr_of_count is not None:
                                 self.dataWatch.setRange(self.addr_of_count, 4, 'injectIO-count', backstop=False, recv_addr=self.addr_of_count, max_len = 4)
                                 self.lgr.debug('injectIO set data watch on addr of count 0x%x' % self.addr_of_count)
@@ -508,7 +509,7 @@ class InjectIO():
             if trace_file is not None:
                 self.lgr.error('injectIO doTrace trace_file not supported for windows yes')
         else:
-            self.traceAll(trace_file=trace_file, call_params=call_params)
+            self.top.traceAll(trace_file=trace_file)
     def injectCallback(self):
         ''' called at the end of the debug hap chain, meaning we are in the target process. 
             Intended for watching process other than the one reading the data. 
