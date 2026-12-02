@@ -694,6 +694,10 @@ def getLoadOffsetFromSO(so_json, prog, lgr=None):
         if lgr is not None: 
             lgr.debug('resimUtils getLoadOffsetFromSO prog is None, returning offset 0')
         return 0
+    if 'prog' not in so_json:
+        if lgr is not None: 
+            lgr.debug('resimUtils getLoadOffsetFromSO prog is not in so_json, returning offset 0')
+        return 0
     offset = 0
     if lgr is not None: 
         lgr.debug('resimUtils getLoadOffsetFromSO prog: %s  so_json[proc] %s' % (prog, so_json['prog']))
