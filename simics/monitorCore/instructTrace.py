@@ -76,7 +76,7 @@ class InstructTrace():
         if not self.use_new_tracer:
             file = self.getOutFile(fname)
             #cmd = 'output-file-start %s' % tfile
-            cmd = 'start-command-line-capture %s' % tfile
+            cmd = 'start-command-line-capture %s' % file
             #cmd = '%s->file=%s' % (tracer_name, tfile)
             SIM_run_command(cmd)
         print('Starting cycle: 0x%x' % cpu.cycles)
