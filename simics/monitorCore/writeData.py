@@ -778,7 +778,7 @@ class WriteData():
             else:
                 # Kernel buffer
                 if (kernel_buf_was_consumed is None and self.kernel_buf_consumed) or kernel_buf_was_consumed == True:
-                    self.lgr.debug('writeData handleCall kernel_buf_consumed kernel_buf_was_consumed: %s' % kernel_buf_was_consumed)
+                    #self.lgr.debug('writeData handleCall kernel_buf_consumed kernel_buf_was_consumed: %s' % kernel_buf_was_consumed)
                     self.doBreakSimulation('writeData handleCall kernel buffer consumed\n')
         elif self.select_count_max is not None and callname in['select', '_newselect', 'pselect6']:
             self.checkSelect()
@@ -843,7 +843,7 @@ class WriteData():
         tid = self.top.getTID()
         if tid != self.tid:
             return
-        self.lgr.debug('writeData doRetIOCtl fd %d callname %s tid %s cycle: 0x%x' % (fd, callname, tid, self.cpu.cycles))
+        #self.lgr.debug('writeData doRetIOCtl fd %d callname %s tid %s cycle: 0x%x' % (fd, callname, tid, self.cpu.cycles))
         self.pending_call = False
         if callname is not None and callname != 'ioctl':
             return self.doRetFixup(fd)
@@ -853,7 +853,7 @@ class WriteData():
                     # must be second call, return zero
                     if addr_of_count is None:
                         addr_of_count = self.addr_of_count
-                    self.lgr.debug('writeData doRetIOCtl set return value to zero to addr 0x%x' % addr_of_count)
+                    #self.lgr.debug('writeData doRetIOCtl set return value to zero to addr 0x%x' % addr_of_count)
                     #self.mem_utils.writeWord32(self.cpu, addr_of_count, 0)
                     self.top.writeWord(addr_of_count, 0, target_cpu=self.cpu, word_size=4)
                 else:
