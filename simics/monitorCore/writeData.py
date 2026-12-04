@@ -317,6 +317,7 @@ class WriteData():
             else:
                 self.writeKdata(self.in_data)
                 retval = len(self.in_data)
+                #self.lgr.debug('writeData back from writeKData with retval %d' % retval)
 
 
             #self.lgr.debug('writeData write is to kernel buffer %d bytes to 0x%x' % (retval, self.addr))
@@ -336,7 +337,7 @@ class WriteData():
                 self.ioctl_flag = 1
                 self.ioctl_count = 1
                 self.pending_call = False
-                #self.lgr.debug('writeData setCountValue.  Assume ioctl describes how much read. wrote count 0x%x to addr 0x%x' % (retval, self.addr_of_count))
+                #self.lgr.debug('writeData write.  Assume ioctl describes how much read. wrote count 0x%x to addr 0x%x cycle: 0x%x' % (retval, self.addr_of_count, self.cpu.cycles))
            
         else:
             #self.lgr.debug('writeData write is to user buffer')
@@ -350,8 +351,12 @@ class WriteData():
         if self.call_hap is None and self.call_ip is not None:
             self.lgr.debug('writeData readLimitCallback, add callHap at 0x%x context is %s' % (self.call_ip, self.cpu.current_context))
             #self.call_break = SIM_breakpoint(self.cell, Sim_Break_Linear, Sim_Access_Execute, self.call_ip, 1, 0)
-            self.call_break = SIM_breakpoint(self.cpu.current_context, Sim_Break_Linear, Sim_Access_Execute, self.call_ip, 1, 0)
-            self.call_hap = RES_hap_add_callback_index("Core_Breakpoint_Memop", self.callHap, None, self.call_break)
+            #self.call_break = SIM_breakpoint(self.cpu.current_context, Sim_Break_Linear, Sim_Access_Execute, self.call_ip, 1, 0)
+            #self.call_hap = RES_hap_add_callback_index("Core_Breakpoint_Memop", self.callHap, None, self.call_break)
+
+            proc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, self.call_ip, 1, 0)
+            self.call_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.callHap, None, proc_break, 'writeData readLimitCallback')
+
 
     def setCountValue(self, count):
         ''' Modify the count value seen by the application on its return from a read/recv '''
@@ -510,14 +515,19 @@ class WriteData():
                 entry = self.top.getSyscallEntry('_newselect')
             self.lgr.debug('writeData setSelectStopHap on 0x%x' % entry)
             if entry is not None:
-                self.select_break = SIM_breakpoint(self.cell, Sim_Break_Linear, Sim_Access_Execute, entry, 1, 0)
+                #self.select_break = SIM_breakpoint(self.cell, Sim_Break_Linear, Sim_Access_Execute, entry, 1, 0)
+                select_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, entry, 1, 0)
                 if word_size == 8:
                     entry = self.top.getSyscallEntry('ppoll')
                 else:
                     entry = self.top.getSyscallEntry('poll')
-                self.poll_break = SIM_breakpoint(self.cell, Sim_Break_Linear, Sim_Access_Execute, entry, 1, 0)
-                self.select_hap = RES_hap_add_callback_index("Core_Breakpoint_Memop", self.selectStopHap, None, self.select_break)
-                self.poll_hap = RES_hap_add_callback_index("Core_Breakpoint_Memop", self.selectStopHap, None, self.poll_break)
+                #self.poll_break = SIM_breakpoint(self.cell, Sim_Break_Linear, Sim_Access_Execute, entry, 1, 0)
+                poll_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, entry, 1, 0)
+                #self.select_hap = RES_hap_add_callback_index("Core_Breakpoint_Memop", self.selectStopHap, None, self.select_break)
+                self.select_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.selectStopHap, None, select_break, 'writeData selectStop')
+                self.poll_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.selectStopHap, None, poll_break, 'writeData selectStoppoll')
+                #self.poll_hap = RES_hap_add_callback_index("Core_Breakpoint_Memop", self.selectStopHap, None, self.poll_break)
+
             else:
                 self.lgr.debug('writeData setSelectStopHap failed to get entry for _newselect')
 
@@ -528,8 +538,10 @@ class WriteData():
             #self.lgr.debug('writeData not tracing IO, we must do it')
             if self.ret_hap is None: 
                 phys_block = self.cpu.iface.processor_info.logical_to_physical(self.return_ip, Sim_Access_Execute)
-                self.ret_break = SIM_breakpoint(self.cpu.physical_memory, Sim_Break_Physical, Sim_Access_Execute, phys_block.address, 1, 0)
-                self.ret_hap = RES_hap_add_callback_index("Core_Breakpoint_Memop", self.retHap, None, self.ret_break)
+                #self.ret_break = SIM_breakpoint(self.cpu.physical_memory, Sim_Break_Physical, Sim_Access_Execute, phys_block.address, 1, 0)
+                ret_break = self.context_manager.genBreakpoint(self.cpu.physical_memory, Sim_Break_Physical, Sim_Access_Execute, phys_block.address, 1, 0)
+                #self.ret_hap = RES_hap_add_callback_index("Core_Breakpoint_Memop", self.retHap, None, self.ret_break)
+                self.ret_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.retHap, None, ret_break, 'writeData retHap')
                 self.lgr.debug('writeData setRetHap on return_ip 0x%x (phys 0x%x) cell is %s' % (self.return_ip, phys_block.address, str(self.cell)))
         elif self.shared_syscall is not None:
             self.lgr.debug('writeData setRetHap call sharedSyscall setReadFixup')
@@ -725,7 +737,7 @@ class WriteData():
         # TBD reworked, must be updated for Windows
         self.pending_callname = callname
         tid = self.top.getTID()
-        #self.lgr.debug('writeData handleCall %s' % callname)
+        #self.lgr.debug('writeData handleCall %s cycle: 0x%x' % (callname, self.cpu.cycles))
         if tid != self.tid:
             #self.lgr.debug('writeData handleCall wrong tid, got %d wanted %d' % (tid, self.tid)) 
             return
@@ -753,7 +765,7 @@ class WriteData():
                         ''' Skip over kernel to the return ip '''
                         self.cpu.iface.int_register.write(self.pc_reg, self.return_ip)
                         count = self.write()
-                        self.lgr.debug('writeData handleCall, skip over kernel receive processing and wrote %d more bytes context %s' % (count, self.cpu.current_context))
+                        #self.lgr.debug('writeData handleCall, skip over kernel receive processing and wrote %d more bytes context %s' % (count, self.cpu.current_context))
                         #print('did write')
                         if self.current_packet >= self.expected_packet_count:
                             # set backstop if needed, we are on the last (or only) packet.
@@ -766,7 +778,7 @@ class WriteData():
             else:
                 # Kernel buffer
                 if (kernel_buf_was_consumed is None and self.kernel_buf_consumed) or kernel_buf_was_consumed == True:
-                    #self.lgr.debug('writeData handleCall kernel_buf_consumed kernel_buf_was_consumed: %s' % kernel_buf_was_consumed)
+                    self.lgr.debug('writeData handleCall kernel_buf_consumed kernel_buf_was_consumed: %s' % kernel_buf_was_consumed)
                     self.doBreakSimulation('writeData handleCall kernel buffer consumed\n')
         elif self.select_count_max is not None and callname in['select', '_newselect', 'pselect6']:
             self.checkSelect()
@@ -831,7 +843,7 @@ class WriteData():
         tid = self.top.getTID()
         if tid != self.tid:
             return
-        #self.lgr.debug('writeData doRetIOCtl fd %d callname %s tid %s' % (fd, callname, tid))
+        self.lgr.debug('writeData doRetIOCtl fd %d callname %s tid %s cycle: 0x%x' % (fd, callname, tid, self.cpu.cycles))
         self.pending_call = False
         if callname is not None and callname != 'ioctl':
             return self.doRetFixup(fd)
@@ -1018,13 +1030,14 @@ class WriteData():
                  return None
 
     def retHap(self, dumb, third, break_num, memory):
+        #self.lgr.debug('writeData retHap phys addr 0x%x cycle: 0x%x' % (memory.physical_address, self.cpu.cycles))
         # TBD reworked, must be updated for Windows
         ''' Hit a return from read or ioctl'''
         if self.ret_hap is None:
             #self.lgr.debug('writeData retHap no ret_hap bail')
             return
         if not self.pending_call:
-            #self.lgr.debug('writeData retHap no pending call bail')
+            #self.lgr.debug('writeData retHap no pending call bail cycle: 0x%x' % self.cpu.cycles)
             return
         tid = self.top.getTID()
         if tid != self.tid:
@@ -1097,11 +1110,12 @@ class WriteData():
     def delRetHap(self, dumb):
         if self.ret_hap is not None:
             #self.lgr.debug('writeData delRetHap')
-            #self.lgr.debug('writeData delCallHap re_break %d' % self.ret_break)
-            RES_delete_breakpoint(self.ret_break)
-            RES_hap_delete_callback_id('Core_Breakpoint_Memop', self.ret_hap)
+            self.lgr.debug('writeData delCallHap ret_hap %d' % self.ret_hap)
+            #RES_delete_breakpoint(self.ret_break)
+            #RES_hap_delete_callback_id('Core_Breakpoint_Memop', self.ret_hap)
+            self.context_manager.genDeleteHap(self.ret_hap)
             self.ret_hap = None
-            self.ret_break = None
+            #self.ret_break = None
 
     def getCurrentPacket(self):
         return self.current_packet
