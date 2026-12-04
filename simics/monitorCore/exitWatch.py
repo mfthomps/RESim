@@ -17,6 +17,7 @@ class ExitWatch():
         self.watching_page_faults = False
         self.pageFaultGen = None
         self.exit_callback = None
+        self.group_leader = None
 
     def taskRecHap(self, tid, third, forth, memory):
         self.lgr.debug('taskRecHap tid %s cycle: 0x%x physical: 0x%x' % (tid, self.cpu.cycles, memory.physical_address))
@@ -379,3 +380,6 @@ class ExitWatch():
                     SIM_run_alone(RES_delete_mem_hap, hap)
                     del self.task_rec_hap[tid]
             del self.task_rec_bp[tid]
+
+    def setGroupLeader(self, leader):
+        self.group_leader = leader

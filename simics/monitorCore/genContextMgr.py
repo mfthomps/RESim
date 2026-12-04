@@ -1239,6 +1239,7 @@ class GenContextMgr():
         if group_leader != self.group_leader:
             self.lgr.debug('contextManager watchTasks x set group leader to %s' % group_leader)
             self.group_leader = group_leader
+        self.exit_watch.setGroupLeader(self.group_leader)
       
     def changeDebugTid(self, tid):
         if tid not in self.tid_cache:
