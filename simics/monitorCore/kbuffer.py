@@ -151,14 +151,14 @@ class Kbuffer():
                             value = value - self.mem_utils.WORD_SIZE * num_regs
                     elif instruct[1].startswith('ldp'):
                         if op1 == our_reg:
-                            value = decodeArm.getAddressFromOperand(self.cpu, op3, self.lgr, after=True)
+                            value = decodeArm.getAddressFromOperand(self.cpu, self.mem_utils, op3, self.lgr, after=True)
                         else:
                             self.lgr.debug('findARmBuf ldp not our reg, skip it')
                             continue
                     else:
                         ''' assume ldr '''
                         if op1 == our_reg:
-                            value = decodeArm.getAddressFromOperand(self.cpu, op2, self.lgr, after=False)
+                            value = decodeArm.getAddressFromOperand(self.cpu, self.mem_utils, op2, self.lgr, after=False)
                                 
                         else:
                             self.lgr.debug('findARmBuf not our reg, skip it')
@@ -199,7 +199,7 @@ class Kbuffer():
                     op2, op1 = decodeArm.getOperands(instruct[1])
                     writeback = False
                     if op1 == our_reg:
-                        value = decodePPC32.getAddressFromOperand(self.cpu, op2, self.lgr, after=True)
+                        value = decodePPC32.getAddressFromOperand(self.cpu, self.mem_utils, op2, self.lgr, after=True)
                     else:
                         self.lgr.debug('findPPCBuf lw not our reg, skip it')
                         continue
@@ -451,7 +451,7 @@ class Kbuffer():
                  self.lgr.debug('Kbuffer findWinBuf prev instruct %s  cycles: 0x%x' % (instruct[1], self.cpu.cycles))
                  op2, op1 = decode.getOperands(instruct[1])
                  if instruct[1].startswith('mov') and op1 == our_reg:
-                     src = decode.getAddressFromOperand(self.cpu, op2, self.lgr)
+                     src = decode.getAddressFromOperand(self.cpu, self.mem_utils, op2, self.lgr)
                      self.lgr.debug('Kbuffer findWinBuf got it, src: 0x%x cycle: 0x%x' % (src, self.cpu.cycles))
                      self.updateBuffers(src)
                      self.context_manager.clearReverseContext() 
