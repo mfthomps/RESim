@@ -604,6 +604,8 @@ class ReverseMgr():
         else:
             
             #cli.quiet_run_command('disable-vmp')
+            # TBD weird simics bug
+            SIM_restore_snapshot(name)
             SIM_restore_snapshot(name)
             #cli.quiet_run_command('enable-vmp')
         #self.enableSimBreaks()
