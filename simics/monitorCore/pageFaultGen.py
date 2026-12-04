@@ -456,7 +456,7 @@ class PageFaultGen():
 
         self.lgr.debug('pageFaultGen modeChanged tid:%s wanted: %s old: %d new: %d' % (tid, want_tid, old, new))
         if new != Sim_CPU_Mode_Supervisor:
-            self.lgr.debug('pageFaultGen modeChanged user space')
+            self.lgr.debug('pageFaultGen modeChanged user space cycle: 0x%x' % self.cpu.cycles)
             if tid in self.pending_faults:
                 #self.lgr.debug('pageFaultGen modeChanged user space, was a pending fault for addr 0x%x cycle: 0x%x' % (self.pending_faults[tid].cr2, self.cpu.cycles))
                 prec = self.pending_faults[tid]

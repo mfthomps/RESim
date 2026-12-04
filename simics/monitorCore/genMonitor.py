@@ -7640,6 +7640,9 @@ class GenMonitor():
     def reportPerformance(self):
         self.reverse_mgr[self.target].reportPerformance()
 
+    def disableAll(self):
+        self.context_manager[self.target].disableAll()
+
 if __name__=="__main__":        
     print('instantiate the GenMonitor') 
     cgc = GenMonitor()
