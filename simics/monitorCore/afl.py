@@ -415,6 +415,7 @@ class AFL():
             cksum += byte
         return cksum & 0xff
     def finishUp(self): 
+        # called from a stop hap
             if self.bad_trick and self.empty_trace_bits is not None:
                 trace_bits = self.empty_trace_bits
             else:
@@ -660,6 +661,7 @@ class AFL():
             #self.exit_syscall = self.top.debugExitHap(context=self.target_cpu.current_context)
 
         self.doWriteData()
+        #self.lgr.debug('afl goN back from doWriteData')
 
         if not self.did_page_faults: 
         #    # TBD why again and again?
@@ -691,6 +693,7 @@ class AFL():
             #self.backstop.setHangCallback(self.coverage.recordHang, self.hang_cycles, now=True)
             pass
         SIM_continue(0)
+        #self.lgr.debug('afl goN back from continue')
 
     def doWriteData(self):
         shared_syscall = self.top.getSharedSyscall()
@@ -707,7 +710,7 @@ class AFL():
         #self.lgr.debug('afl doWriteData wrote %d bytes cycle: 0x%x' % (count, self.cpu.cycles))
         if self.mem_utils.isKernel(self.addr):
             if self.addr_of_count is not None and not self.top.isWindows():
-                #self.lgr.debug('afl set ioctl wrote len in_data %d to 0x%x' % (count, self.addr_of_count))
+                #self.lgr.debug('afl doWriteData set ioctl wrote len in_data %d to 0x%x' % (count, self.addr_of_count))
                 self.mem_utils.writeWord32(self.cpu, self.addr_of_count, count)
                 self.write_data.watchIOCtl()
 
@@ -922,6 +925,9 @@ class AFL():
                 else:
                     VT_take_restoreshot('origin')
             else:
+                #self.lgr.debug('restoreOrigin do SIM_restore_snapshot')
+                # Simics oddness.  Sometimes crashes on 2nd iteration if this 2 step is not done.
+                SIM_restore_snapshot('origin')
                 SIM_restore_snapshot('origin')
         self.context_manager.enableAll()
         self.setHangCallback(None)
