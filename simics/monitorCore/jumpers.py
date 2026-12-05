@@ -119,6 +119,7 @@ class Jumpers():
         for fname in fname_list:
             if not os.path.isfile(fname):
                 self.lgr.error('No jumper file found at %s' % fname)
+                self.top.quit()
             else:
                 print('Loading jumpers from %s' % fname)
                 self.lgr.debug('jumper loadJumpers Loading jumpers from %s' % fname)
@@ -131,13 +132,16 @@ class Jumpers():
                         if is_reg_set:
                             if not self.handleRegSetEntry(line, fname):
                                 self.lgr.error('Failed handling RegSet entry %s' % line)
+                                self.top.quit()
                                 return
                         elif ':' in line:
                             if not self.handleJumperEntry(line, fname):
                                 self.lgr.error('Failed handling jumper entry %s' % line)
+                                self.top.quit()
                                 return
                         else:
                             self.lgr.error('jumpers loadJumper expected colon, e.g., lib:addr in %s' % line)
+                            self.top.quit()
                             return
 
 
