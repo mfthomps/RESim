@@ -2498,8 +2498,9 @@ the RESim {\tt playAFL} command and will execute parallel session if fuzzing was
 AFL sessions  tend to have a lot of redundancy because of the way that AFL determines uniqueness.  See \ref{data-stores} for information on where RESim stores fuzzing
 and code coverage artifacts.
 
-The {\tt dedupCoverage.py} script creates a list of coverage files that are, in some sense, unique.  First, it removes duplicate coverage files resulting from
-parallel fuzzing.  Next it removes any file whose hits are a subset of another coverage file.  When UDP headers are used, the script first assesses all files from
+The {\tt dedupCoverage.py} script creates a list of coverage files that are, in some sense, unique.  First, it removes duplicate coverage files, i.e., those
+with identical hits in the identical order, giving preference to the smaller queue file. 
+Next it removes any file whose hits are a subset of another coverage file.  When UDP headers are used, the script first assesses all files from
 sessions having a single UDP packet.  It then considers multi-packet sessions that result in new hits.  And where these match or are subsets, it removes files 
 giving preference to those whose hits occur on the earliest session.
 
