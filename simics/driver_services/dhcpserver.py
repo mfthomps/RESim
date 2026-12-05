@@ -107,7 +107,7 @@ def dhcp_server():
     print(f"Broadcast IP: {dhcp_config['broadcast_ip']}")
     sys.stdout.flush() 
     
-    sniff(filter="udp and (port 67 or port 68)", prn=handle_dhcp_packet, store=0)
+    sniff(iface=conf.iface, filter="udp and (port 67 or port 68)", prn=handle_dhcp_packet, store=0)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Simple Python DHCP Server")
@@ -118,19 +118,46 @@ if __name__ == "__main__":
     try:
         # Use the ipaddress module to configure the network
         network = ipaddress.ip_network(args.subnet, strict=False)
-        all_hosts = list(network.hosts())
 
-        if len(all_hosts) < 101:
+        network = ipaddress.ip_network(args.subnet, strict=False)
+        all_hosts = list(network.hosts())
+        
+        if len(all_hosts) < 101: 
             raise ValueError("Subnet is too small. It must contain at least 101 usable addresses.")
-            
-        dhcp_config["server_ip"] = str(all_hosts[0])
+        
+        # 1. Match the interface that belongs to args.subnet
+        selected_iface = None
+        server_ip = None
+        
+        for iface in get_if_list():
+            try:
+                ip_str = get_if_addr(iface)
+                if ip_str and ip_str != "0.0.0.0":
+                    if ipaddress.ip_address(ip_str) in network:
+                        selected_iface = iface
+                        server_ip = ip_str
+                        break
+            except Exception:
+                continue
+        
+        if not selected_iface:
+            raise RuntimeError(f"No network interface found matching subnet {args.subnet}")
+        
+        # 2. Update conf.iface globally so Scapy uses the correct interface
+        conf.iface = selected_iface
+        
+        # 3. Configure DHCP settings with the actual interface IP
+        dhcp_config["server_ip"] = server_ip
         dhcp_config["offer_ip"] = str(all_hosts[99]) # Offer the 100th usable address
         dhcp_config["subnet_mask"] = str(network.netmask)
         dhcp_config["broadcast_ip"] = str(network.broadcast_address)
         dhcp_config["dns"] = args.dns
+        
+        print(f"Bound to interface '{conf.iface}' with IP {server_ip}")
         print('Calling dhcp_server')
         transaction_id = None
         dhcp_server()
+        print('back from dhcp_server')
 
     except ValueError as e:
         print(f"Error: {e}")
