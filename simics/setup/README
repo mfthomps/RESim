@@ -1,3 +1,4 @@
-ieles fll.confor setting up a Simics host for RESim.
-no-iptable-bridge.sh and  99-bridge-firewall.conf are used for configuring a real network bridge.  The latter should
-go into /etc/sysctl.d
+README for setting up a Simics host for RESim.
+no-iptable-bridge.sh  -- temporary fix of firewall
+99-bridge-firewall.conf copy into /etc/sysctl.d  
+br_netfilter.conf  copy to /etc/modules-load.d
