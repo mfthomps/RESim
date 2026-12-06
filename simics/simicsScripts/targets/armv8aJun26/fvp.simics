@@ -20,6 +20,7 @@ decl {
 $board_name=$host_name
 #$num_cores=1
 
+$mac0_address = $mac_address_0
 $sys_include = $resim_targets+"/armv8aJun26/fvp-system.include"
 $setup_include = $resim_targets+"/armv8aJun26/myfvp-linux-setup.include"
 run-command-file $sys_include
