@@ -46,23 +46,6 @@ def getTokValue(line, field, debug=False):
 class NetLinks():
                      
     def __init__(self, path):
-        self.lgr = resimUtils.getLogger('netLinks', '/tmp', level=None)
-        sock_start = 'socket - socket tid:'
-        sock_sock = 'return from socketcall socket'
-        recv_from = '- recvfrom'
-        send_to = '- sendto'
-        self.proc_trace = None
-        if os.path.isfile(path):
-            syscall_file = path
-        else:
-            proc_trace_file = os.path.join(path, 'procTrace.txt')
-            if os.path.isfile(proc_trace_file):
-                self.proc_trace = procTrace.ProcTrace(proc_trace_file) 
-            syscall_file = os.path.join(path, 'syscall_trace.txt')
-            if not os.path.isfile(syscall_file):
-                syscall_file = glob.glob('%s/syscall_trace*' % path)[0]
-                print('Using syscall file %s' % syscall_file)
-
         self.sock_socks = {}
         self.sock_start = {}
         self.file_sock_binders = {}
@@ -77,9 +60,42 @@ class NetLinks():
         self.ext_port_sock_connectors = {}
         self.recvfrom_addrs = {}
         self.send_to = {}
+        self.lgr = resimUtils.getLogger('netLinks', '/tmp', level=None)
+        sock_start = 'socket - socket tid:'
+        sock_sock = 'return from socketcall socket'
+        recv_from = '- recvfrom'
+        send_to = '- sendto'
+        self.proc_trace = None
+        if os.path.isfile(path):
+            syscall_file = path
+        else:
+            proc_trace_file = os.path.join(path, 'procTrace.txt')
+            if os.path.isfile(proc_trace_file):
+                self.proc_trace = procTrace.ProcTrace(proc_trace_file) 
+            syscall_file = os.path.join(path, 'syscall_trace.txt')
+            if not os.path.isfile(syscall_file):
+                syscall_file = None
+                result = glob.glob('%s/syscall_trace*' % path)
+                if result is not None and len(result) > 0:
+                    syscall_file = result[0]
+                    print('Using syscall file %s' % syscall_file)
+                else:
+                    result = glob.glob('%s/trace_windows*' % path)
+                    if result is not None and len(result) > 0:
+                        syscall_file = result[0]
+                        print('Using syscall file %s' % syscall_file)
+                    else:
+                        result = glob.glob('%s/*.trace' % path)
+                        if result is not None and len(result) > 0:
+                            syscall_file = result[0]
+                            print('Using syscall file %s' % syscall_file)
+            if syscall_file is None:
+                print('No syscall trace found in %s' % path)
+                return
 
         with open(syscall_file) as fh:
             for line in fh:
+                #print('check line %s' % line)
                 if sock_start in line:
                     tid_tok = getTokValue(line, 'tid')
                     type_tok = getTokValue(line, 'type')
@@ -302,6 +318,13 @@ class NetLinks():
                 print('\tI      %s => %s' % (addr_port, self.ext_port_sock_binders[addr_port]))           
             else:
                 print('\t       %s => %s' % (addr_port, self.ext_port_sock_binders[addr_port]))           
+
+        print('Internal bindings (I => connected by internal process)')
+        for port in sorted(self.port_sock_binders):
+            if port in self.port_sock_connectors:        
+                print('\tI      127..%s => %s' % (port, self.port_sock_binders[port]))           
+            else:
+                print('\t       127..%s => %s' % (port, self.port_sock_binders[port]))           
 
         print('Addresses given to recvfrom:')
         for pname in self.recvfrom_addrs:
