@@ -2499,9 +2499,9 @@ AFL sessions  tend to have a lot of redundancy because of the way that AFL deter
 and code coverage artifacts.
 
 The {\tt dedupCoverage.py} script creates a list of coverage files that are, in some sense, unique.  First, it removes duplicate coverage files resulting from
-parallel fuzzing.  Next it removes any file whose hits are a subset of another coverage file.  When UDP headers are used, the script first assesses all files from
-sessions having a single UDP packet.  It then considers multi-packet sessions that result in new hits.  And where these match or are subsets, it removes files 
-giving preference to those whose hits occur on the earliest session.
+parallel fuzzing.  Next it removes any file whose hits are a subset of another coverage file (with matching order).  When UDP headers are used, 
+the script first assesses all files from sessions having a single UDP packet.  It then considers multi-packet sessions that result in new hits.  
+And where these match or are subsets, it removes files giving preference to those whose hits occur on the earliest session.
 
 After coverage files have been de-duped, use the {\tt runTrack} shell script to automate use of {\tt injectIO} on each of the unique sessions.  This optional step
 generates watch mark artifacts for each session, and these watch marks are then used by RESim to highlight BNTs from blocks the refer to know input data.  If {\tt runTrack}
@@ -3137,7 +3137,7 @@ Reverse track of data might go off the rails for a variety of reasons.  When thi
 
 If an AFL session seems to hang, stopping it will cause the most recent AFL data to be written to the last\_afl.io file, which can then
 be analyzed.
-instead of the full tracking.
+instead of the full tracking.  Use the afl(test\_file='last\_afl.io') to run that file with just RESim as if it came from AFL.
 
 If Simics stops for no apparent reason, e.g., while doing in injectIO, view the PC and the breakpoints (list-breakpoints -all)
 and look at the logs to see if some Hap is defined for that breakpoint.  Use showHaps to see if the breakpoint is part of a hap
