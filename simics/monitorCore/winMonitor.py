@@ -259,10 +259,10 @@ class WinMonitor():
         call_params.nth = count
        
         if 'runToIO' in self.call_traces:
-            self.lgr.debug('runToIO already in call_traces, add param')
+            self.lgr.debug('winMonitor runToIO already in call_traces, add param')
             self.call_traces['runToIO'].addCallParams([call_params])
         else:
-            self.lgr.debug('runToIO on FD %s count %s sub_match %s' % (str(fd), count, sub_match))
+            self.lgr.debug('winMonitor runToIO on FD %s count %s sub_match %s' % (str(fd), count, sub_match))
 
             if True:
                 skip_and_mail = True
@@ -306,7 +306,7 @@ class WinMonitor():
             if run_fun is not None:
                 SIM_run_alone(run_fun, None) 
             if run:
-                self.lgr.debug('runToIO now run')
+                self.lgr.debug('winMonitor runToIO now run')
                 SIM_continue(0)
 
 
@@ -333,7 +333,10 @@ class WinMonitor():
         retval = {}
         plist = {}
         tid_dict = self.task_utils.findThreads()
-        for tid in tid_dict:
+        dumb, comm, tid = self.task_utils.curThread() 
+        pid_part = pidFromTID(tid)
+        for tid_part in tid_dict:
+            tid = '%s-%s' % (pid_part, tid_part)
             frame, cycles = self.top.getRecentEnterCycle(tid)
             if frame is not None:
                 retval[tid] = frame
