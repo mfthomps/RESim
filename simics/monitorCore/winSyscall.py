@@ -26,6 +26,7 @@ from resimHaps import *
 from resimSimicsUtils import rprint
 PROC_CREATE_INFO_OFFSET=0x58
 PROG_NAME_OFFSET=0x18
+DEVICE_IO = 'DeviceIoControlFile'
 def paramOffPtrUtil(pnum, offset_list, frame, word_size, cpu, mem_utils, lgr):
         # remove this
         #word_size = 4
@@ -48,8 +49,62 @@ def paramOffPtrUtil(pnum, offset_list, frame, word_size, cpu, mem_utils, lgr):
                 break
         return pval
 
-class WinSyscall():
+def getIOBufAddr(frame, word_size, mem_utils, cpu, os_type, lgr):
+    retval = None
+    if os_type == 'WINXP':
+        retval  = paramOffPtrUtil(7, [0, 4], frame, word_size, cpu, mem_utils, lgr)
+    else:
+        retval  = paramOffPtrUtil(7, [0, word_size], frame, word_size, cpu, mem_utils, lgr)
+    return retval
 
+def getDelayCountAddr(frame, word_size, tid, mem_utils, cpu, lgr):
+    delay_count_addr = None
+    rsp3 = None
+    lgr.debug('winSyscall getDelayCountAddr tid:%s word_size %d' % (tid, word_size))
+    if word_size == 4:
+        # TBD why switched to just frame[param5]?  leave as paramOffptr
+        param_val = paramOffPtrUtil(5, [0], frame, word_size, cpu, mem_utils, lgr) 
+        #param_val = frame['param5']
+        if param_val is None:
+            lgr.debug('winSyscall getDelayCountAddr tid:%s failed to get delay_count_addr from stack2, set delay_count to none' % (tid))
+            pass
+        else:
+            #exit_info.delay_count_addr = param_val + 8
+            delay_count_addr = param_val + word_size
+            user_stack = frame['sp']+0x28
+            rsp3 = user_stack + 2*word_size
+            lgr.debug('winSyscall getDelayCountAddr tid:%s delay count addr 0x%x param_val 0x%x word_size %d rsp3 0x%x' % (tid, delay_count_addr, param_val, word_size, rsp3))
+    else:
+        delay_count_addr = frame['param5'] + word_size
+        lgr.debug('winSyscall getDelayCountAddr tid:%s word size not 4, got delay_count_addr 0x%x from param5+word_size' % (tid, delay_count_addr))
+    return delay_count_addr, rsp3
+
+def getIOOperation(frame):
+    operation = frame['param6'] & 0xffffffff
+    op_cmd = winSocket.getOpCmd(operation)
+    if op_cmd is None:
+        op_cmd = 'DeviceIOControlFile'
+    return operation, op_cmd
+
+def getIOCount(frame, word_size, mem_utils, cpu, lgr):
+    count_value = paramOffPtrUtil(7, [0, 0], frame, word_size, cpu, mem_utils, lgr) 
+    return count_value
+
+def getAcceptFD(op_cmd, frame, word_size, mem_utils, cpu, os_type, lgr):
+    new_fd = None
+    if op_cmd == '12083_ACCEPT':
+        new_fd = paramOffPtrUtil(7, [4], frame, word_size, cpu, mem_utils, lgr)
+    else:
+        pdata_addr = frame['param7']
+        if os_type == 'WINXP':
+            handle_addr = pdata_addr+8
+        else:
+            handle_addr = pdata_addr+word_size
+        new_fd = mem_utils.readWord32(cpu, handle_addr)
+        lgr.debug('winSyscall getAcceptFD %s pdata_addr 0x%x handle_addr 0x%x' % (op_cmd, pdata_addr, handle_addr))
+    return new_fd
+
+class WinSyscall():
     def __init__(self, top, cell_name, cell, param, mem_utils, task_utils, context_manager, traceProcs, sharedSyscall, lgr, 
                    traceMgr, dataWatch, call_list=None, trace = False, flist_in=None, soMap = None, 
                    call_params=[], connectors=None, binders=None, stop_on_call=False, targetFS=None, skip_and_mail=True, linger=False,
@@ -622,7 +677,7 @@ class WinSyscall():
             elif call_param.name == 'runToCall':
                 self.lgr.debug('winSyscall syscallParse is runToCall callname %s' % callname)
                 alter_callname = callname
-                if callname == 'DeviceIoControlFile' and frame['param6'] is not None:
+                if callname == DEVICE_IO and frame['param6'] is not None:
                     operation = frame['param6'] & 0xffffffff
                     self.lgr.debug('winSyscall syscallParse operation 0x%x' % operation)
                     if operation in self.ioctl_op_map:
@@ -1177,7 +1232,7 @@ class WinSyscall():
                 exit_info = self.genericCallParams(syscall_info, exit_info, callname)
             #SIM_break_simulation('string at 0x%x' % exit_info.fname_addr)
   
-        elif callname == 'DeviceIoControlFile':
+        elif callname == DEVICE_IO:
             callname, trace_msg = self.parseDeviceIoCall(tid, comm, exit_info, trace_msg, frame, word_size)
         elif callname in ['CreateEvent', 'OpenProcess']:
             exit_info.retval_addr = frame['param1']
@@ -1680,10 +1735,11 @@ class WinSyscall():
 
         else:
             self.lgr.debug('winSyscall stopHap hap is None')
+
     def setExits(self, frames, origin_reset=False, context_override=None):
         ''' set exits for a list of frames, intended for tracking when syscall has already been made and the process is waiting '''
         for tid in frames:
-            self.lgr.debug('setExits frame of tid:%s is %s' % (tid, taskUtils.stringFromFrame(frames[tid])))
+            self.lgr.debug('winSyscall setExits frame of tid:%s is %s' % (tid, taskUtils.stringFromFrame(frames[tid])))
             if frames[tid] is None:
                 continue
             if 'pc' not in frames[tid]:
@@ -1694,21 +1750,47 @@ class WinSyscall():
             syscall_info = syscall.SyscallInfo(self.cpu, None, pc, self.trace)
             callname = self.task_utils.syscallName(callnum, syscall_info.compat32) 
             word_size = self.getWordSize(tid)
-            frame, exit_eip1, exit_eip2, exit_eip3 = self.getExitAddrs(pc, syscall_info, word_size, frame=frames[tid])
+            self.lgr.debug('winSyscall setExits set word_size to %d for tid:%s callname %s' % (word_size, tid, callname))
+            ignore_frame, exit_eip1, exit_eip2, exit_eip3 = self.getExitAddrs(pc, syscall_info, word_size, frame=frames[tid])
             comm = self.task_utils.getCommFromTid(tid)
-            exit_info = syscall.ExitInfo(self, self.cpu, tid, comm, callnum, callname, syscall_info.compat32, frame)
-            exit_info.retval_addr = frames[tid]['param2']
-            exit_info.count = frames[tid]['param3']
-            exit_info.old_fd = frames[tid]['param1']
-            self.lgr.debug('setExits set count to param3 now 0x%x' % exit_info.count)
+            if callname == DEVICE_IO:
+                # could be an exit_info created by writeData for an injectIO
+                exit_info = self.sharedSyscall.getExitInfo(tid, comm, 'writeData')
+                if exit_info is None:
+                    exit_info = self.sharedSyscall.getExitInfoForSnapshot(tid, 'setExits')
+                else:
+                    self.lgr.debug('winSyscall setExits using exit_info created by writeData, set syscall_instance to this')
+                    if exit_info.asynch_handler is not None:
+                        exit_info.asynch_handler.setCallname(exit_info.socket_callname) 
+                        self.lgr.debug('winSyscall setExits set name to %s in exit_info asynch handler' % exit_info.socket_callname)
+                        if exit_info.socket_callname in ['RECV', 'RECV_DATAGRAM']:
+                            write_data = exit_info.asynch_handler.getMyWriteData()
+                            if write_data is not None:
+                                self.lgr.debug('winSyscall setExits call setReadFixup for the writeData that originated winDelay')
+                                self.sharedSyscall.setReadFixup(write_data.windowsReadFixup)
+                            else:
+                                self.lgr.debug('winSyscall setExits no writeData defined for aynch handler in RECV call')
+                      
+                                
+                exit_info.syscall_instance = self
+            else:
+                exit_info = syscall.ExitInfo(self, self.cpu, tid, comm, callnum, callname, syscall_info.compat32, frames[tid])
+                exit_info.word_size = word_size
+            # Linux centric
+            #exit_info.retval_addr = frames[tid]['param2']
+            #exit_info.count = frames[tid]['param3']
+            #exit_info.old_fd = frames[tid]['param1']
+            #self.lgr.debug('setExits set count to param3 now 0x%x' % exit_info.count)
 
             the_callname = callname
             ''' TBD need to evaluate syscall params against call params to know if we care about this call'''
             # See if there is a call param that matches the syscall
+            self.lgr.debug('winSyscall setExits sees %d call_params' % len(self.call_params))
             for cp in self.call_params:
                 if type(cp.match_param) is int:
+                    self.lgr.debug('winSyscall setExits call param as integer pc.match_param %s  exit_info.old_fd %s' % (cp.match_param, exit_info.old_fd))
                     if cp.match_param == exit_info.old_fd:
-                        self.lgr.debug('setExits found call param as integer set call params to %s' % str(cp))
+                        self.lgr.debug('winSyscall setExits found call param as integer set call params to %s' % str(cp))
                         exit_info.call_params.append(cp)
                         exit_info.matched_param = cp
                  
@@ -1717,14 +1799,15 @@ class WinSyscall():
             if len(exit_info.call_params) > 0:
                 exit_info.origin_reset = origin_reset
                 if exit_info.retval_addr is not None:
-                    self.lgr.debug('setExits almost done for tid:%s call %d retval_addr is 0x%x' % (tid, callnum, exit_info.retval_addr))
+                    self.lgr.debug('winSyscall setExits almost done for tid:%s call %d retval_addr is 0x%x' % (tid, callnum, exit_info.retval_addr))
                 else:
-                    self.lgr.debug('setExits almost done for tid:%s call %d retval_addr is None' % (tid, callnum))
+                    self.lgr.debug('winSyscall setExits almost done for tid:%s call %d retval_addr is None' % (tid, callnum))
                 exit_info_name = '%s-%s-exit' % (the_callname, self.name)
+                self.lgr.debug('winSyscall setExits call addExitHap for %s' % (exit_info_name))
                 self.sharedSyscall.addExitHap(self.cell, tid, exit_eip1, exit_eip2, exit_eip3, exit_info, exit_info_name, context_override=context_override)
                 self.pending_calls[tid] = callname
             else:
-                self.lgr.debug('setExits call_param is none')
+                self.lgr.debug('winSyscall setExits no call_params')
 
     def stopTrace(self, immediate=False):
         self.lgr.debug('Winsyscall stopTrace call_list %s immediate: %r' % (str(self.call_list), immediate))
@@ -2053,19 +2136,21 @@ class WinSyscall():
             retval = True
         return retval
 
+    def getIOOperation(self, frame):
+        operation = frame['param6'] & 0xffffffff
+        self.lgr.debug('winSyscall getIOOperation frame[param6] is 0x%x, operation 0x%x' % (frame['param6'], operation))
+        if operation in self.ioctl_op_map:
+            op_cmd = self.ioctl_op_map[operation]
+        else:
+            op_cmd = 'DeviceIOControlFile'
+        return operation, op_cmd
+
     def parseDeviceIoCall(self, tid, comm, exit_info, trace_msg, frame, word_size):
         frame_string = taskUtils.stringFromFrame(frame)
         self.lgr.debug('winSyscall parseDeviceIoCall frame: %s ' % frame_string)
         exit_info.old_fd = frame['param1']
 
         event_handle = frame['param2']
-        operation = frame['param6'] & 0xffffffff
-        if operation in self.ioctl_op_map:
-            op_cmd = self.ioctl_op_map[operation]
-            trace_msg = trace_msg + ' ' + op_cmd
-            exit_info.socket_callname = op_cmd
-        else:
-            op_cmd = 'DeviceIOControlFile'
 
         pdata_addr = frame['param7']
         len_pdata = frame['param8'] & 0xFFFFFFFF
@@ -2074,6 +2159,10 @@ class WinSyscall():
         pdata_hx = None
         if pdata is not None:
             pdata_hx = binascii.hexlify(pdata)
+        operation, op_cmd = self.getIOOperation(frame)
+        exit_info.socket_callname = op_cmd
+        if op_cmd is not None and op_cmd != 'DeviceIOControlFile':
+            trace_msg = trace_msg + ' ' + op_cmd
         
         exit_info.retval_addr = self.stackParam(5, frame)
         exit_info.count = self.stackParam(6, frame) & 0xFFFFFFFF
@@ -2146,16 +2235,7 @@ class WinSyscall():
             trace_msg = trace_msg+' '+to_string
 
         if op_cmd in ['ACCEPT', '12083_ACCEPT']:
-            if op_cmd == '12083_ACCEPT':
-                exit_info.new_fd = self.paramOffPtr(7, [4], frame, word_size)
-                trace_msg = trace_msg+'New_Handle: 0x%x' % (exit_info.new_fd)
-            else:
-                if self.os_type == 'WINXP':
-                    handle_addr = pdata_addr+8
-                else:
-                    handle_addr = pdata_addr+self.mem_utils.wordSize(self.cpu)
-                exit_info.new_fd = self.mem_utils.readWord32(self.cpu, handle_addr)
-                self.lgr.debug('%s pdata_addr 0x%x handle_addr 0x%x' % (op_cmd, pdata_addr, handle_addr))
+            exit_info.new_fd = getAcceptFD(op_cmd, frame, word_size, self.mem_utils, self.cpu, self.os_type, self.lgr)
             trace_msg = trace_msg + " Bind_Handle: 0x%x  Connect_Handle: 0x%x" % (exit_info.old_fd, exit_info.new_fd)
             self.lgr.debug(trace_msg)
             for call_param in self.call_params:
@@ -2174,10 +2254,7 @@ class WinSyscall():
        
             # data buffer address
             self.lgr.debug('winSyscall op_cmd <%s>' % op_cmd)
-            if self.os_type == 'WINXP':
-                exit_info.retval_addr = self.paramOffPtr(7, [0, 4], frame, word_size)
-            else:
-                exit_info.retval_addr = self.paramOffPtr(7, [0, word_size], frame, word_size)
+            exit_info.retval_addr = getIOBufAddr(frame, word_size, self.mem_utils, self.cpu, self.os_type, self.lgr)
             if exit_info.retval_addr is None:
                 SIM_break_simulation('remove this')
                 return None, None
@@ -2191,15 +2268,15 @@ class WinSyscall():
             #    count_value = self.paramOffPtr(7, [0, 8], frame, word_size) 
             #else:
             #    count_value = self.paramOffPtr(7, [0, 0], frame, word_size) 
-            count_value = self.paramOffPtr(7, [0, 0], frame, word_size) 
+            count_value = getIOCount(frame, word_size, self.mem_utils, self.cpu, self.lgr)
             if (count_value is None or count_value == 0) and op_cmd in ['SEND']:
                 count_value = self.paramOffPtr(7, [0, 8], frame, word_size) 
                 exit_info.retval_addr = self.paramOffPtr(7, [0, 0xc], frame, word_size)
-                self.lgr.debug('%s %s was zero HACK adjust offsets so now reval_addr %s' % (op_cmd, comm, exit_info.retval_addr))
+                self.lgr.debug('winSyscall %s %s was zero HACK adjust offsets so now reval_addr %s' % (op_cmd, comm, exit_info.retval_addr))
             if count_value is not None:
                 send_string = ''
                 exit_info.count = count_value & 0xFFFFFFFF
-                self.lgr.debug('%s %s count_value 0x%x' % (op_cmd, comm, count_value))
+                self.lgr.debug('winSyscall %s %s count_value 0x%x' % (op_cmd, comm, count_value))
                 if op_cmd == 'SEND_DATAGRAM':
                     if word_size == 8:
                         #sock_addr = self.paramOffPtr(7, [0], frame, word_size) + 0x68
@@ -2207,7 +2284,7 @@ class WinSyscall():
                     else:
                         exit_info.sock_addr = self.paramOffPtr(7, [0x34], frame, word_size) 
                     #self.lgr.debug('SEND_DATAGRAM sock_addr: 0x%x count_value %d' % (exit_info.sock_addr, count_value))
-                    self.lgr.debug('SEND_DATAGRAM sock_addr: 0x%x' % (exit_info.sock_addr))
+                    self.lgr.debug('winSyscall SEND_DATAGRAM sock_addr: 0x%x' % (exit_info.sock_addr))
                     sock_struct = net.SockStruct(self.cpu, exit_info.sock_addr, self.mem_utils, exit_info.old_fd)
                     send_string = sock_struct.getString()
                     ## TBD UDP has different params than TCP?
@@ -2218,7 +2295,7 @@ class WinSyscall():
                         exit_info.sock_addr = self.paramOffPtr(7, [0x10], frame, word_size) 
                     
                     #self.lgr.debug('RECV_DATAGRAM sock_addr: 0x%x count_value %d' % (exit_info.sock_addr, count_value))
-                    self.lgr.debug('RECV_DATAGRAM sock_addr: 0x%x' % (exit_info.sock_addr))
+                    self.lgr.debug('winSyscall RECV_DATAGRAM sock_addr: 0x%x' % (exit_info.sock_addr))
                     # TBD UDP has different params than TCP?
                     sock_struct = net.SockStruct(self.cpu, exit_info.sock_addr, self.mem_utils, exit_info.old_fd)
                     to_string = sock_struct.getString()
@@ -2236,23 +2313,7 @@ class WinSyscall():
                     # TBD ??
                     exit_info.delay_count_addr = exit_info.count_addr
                 else: 
-                    if word_size == 4:
-                        # TBD why switched to just frame[param5]?  leave as paramOffptr
-                        param_val = self.paramOffPtr(5, [0], frame, word_size) 
-                        #param_val = frame['param5']
-                        if param_val is None:
-                            self.lgr.debug('winSyscall tid:%s failed to get delay_count_addr from stack2, count_addr is 0x%x set delay_count to none' % (tid, exit_info.count_addr))
-                            exit_info.delay_count_addr = None
-                        else:
-                            #exit_info.delay_count_addr = param_val + 8
-                            exit_info.delay_count_addr = param_val + word_size
-                            user_stack = frame['sp']+0x28
-                            rsp3 = user_stack + 2*self.mem_utils.wordSize(self.cpu)
-                            self.lgr.debug('winSyscall tid:%s delay count addr param_val 0x%x word_size %d rsp3 0x%x' % (tid, param_val, word_size, rsp3))
-                            exit_info.msc = rsp3
-                    else:
-                        exit_info.delay_count_addr = frame['param5'] + word_size
-               
+                    exit_info.delay_count_addr, exit_info.rsp3 = getDelayCountAddr(frame, word_size, tid, self.mem_utils, self.cpu, self.lgr)
                 if exit_info.delay_count_addr is not None:
                     self.lgr.debug('winSyscall tid:%s %s returned delay_count_addr 0x%x' % (tid, op_cmd, exit_info.delay_count_addr))
                 else:
@@ -2346,6 +2407,7 @@ class WinSyscall():
                     self.lgr.debug('winSyscall do_asynch_io but watchData says no')
         return op_cmd, trace_msg
 
+
     def checkMatchParams(self, call_name, sock_struct, exit_info):
             retval = True
             for call_param in self.call_params:
@@ -2386,15 +2448,15 @@ class WinSyscall():
         # determine if we are going to be doing 32 or 64 bit syscall
         if tid in self.word_size_cache:
             word_size = self.word_size_cache[tid]
-            #self.lgr.debug('winSyscall syscallParse tid %s in cache word size %d' % (tid, word_size))
+            #self.lgr.debug('winSyscall getWordSize tid %s in cache word size %d' % (tid, word_size))
         else: 
             word_size = self.default_app_word_size
             somap_size = self.soMap.wordSize(tid)
             if somap_size is None:
-                #self.lgr.debug('winSyscall syscallParse tid %s got somap_size none' % (tid))
+                #self.lgr.debug('winSyscall getWordSize tid %s got somap_size none' % (tid))
                 pass
             else:
-                #self.lgr.debug('winSyscall syscallParse tid %s not in cache somap_size %d' % (tid, somap_size))
+                #self.lgr.debug('winSyscall getWordSize tid %s not in cache somap_size %d' % (tid, somap_size))
                 word_size = somap_size
             self.word_size_cache[tid] = word_size
         return word_size
