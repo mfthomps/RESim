@@ -38,7 +38,7 @@ import syscall
 Inject data into memory buffers
 '''
 class WriteData():
-    def __init__(self, top, cpu, in_data, expected_packet_count, 
+    def __init__(self, top, cpu, in_data, expected_packet_count,
                  mem_utils, context_manager, backstop, snapshot_name, lgr, udp_header=None, pad_to_size=None, filter=None, 
                  force_default_context=False, backstop_cycles=None, stop_on_read=False, ioctl_count_max=None, select_count_max=None, write_callback=None, limit_one=False, 
                   dataWatch=None, shared_syscall=None, no_reset=None, set_ret_hap=True, backstop_delay=None, stop_callback=None):
@@ -263,19 +263,27 @@ class WriteData():
                  #self.lgr.debug('writeKdata offset %d remain %d' % (offset, remain))
 
             if self.top.isWindows() and self.dataWatch is not None:
+                # TBD no data watch if no async needed?
                 #self.lgr.debug('writeData writeKdata, use winDelay to set data watch ''')
                 dum, comm, tid = self.top.getCurrentProc(target_cpu=self.cpu)
-                exit_info = syscall.ExitInfo(None, self.cpu, tid, None, None, None, None, None)
-                exit_info.retval_addr = self.user_space_addr
-                exit_info.count_addr = self.addr_of_count
-                exit_info.delay_count_addr = self.addr_of_count
-                exit_info.msc = self.sp_addr_of_count
+                exit_info = self.shared_syscall.getExitInfoForSnapshot(tid, 'writeData')
+                cell_name = self.top.getTopComponentName(self.cpu)
+                trace_mgr = self.top.getTraceMgr(target=cell_name)
                 asynch_handler = winDelay.WinDelay(self.top, self.cpu, tid, comm, exit_info, self.user_space_addr, 
-                        self.mem_utils, self.context_manager, None, None, None, self.fd, len(data), None, self.lgr, watch_count_addr=False)
-
+                        self.mem_utils, self.context_manager, trace_mgr, exit_info.callname, None, self.fd, len(data), None, self.lgr, 
+                        watch_count_addr=True, hack_count=1, my_write_data=self)
+                # this exit_info may be used winSyscall.setExits
+                exit_info.asynch_handler = asynch_handler
                 asynch_handler.setDataWatch(self.dataWatch, True)
-                asynch_handler.toUserAlone(None)
-
+                #asynch_handler.toUserAlone(None)
+        
+                self.top.writeWord(self.addr_of_count, count, target_cpu=self.cpu, word_size=4)
+            if self.kernel_count_addr is not None:
+                kernel_count_value = len(data) - self.first_read_length
+                self.top.writeWord(self.kernel_count_addr, kernel_count_value, target_cpu=self.cpu, word_size=4)
+                #self.lgr.debug('writeData writeKdata wrote data length 0x%x less first read len 0x%x (=0x%x) to 0x%x' % (len(data), 
+                #     self.first_read_length, kernel_count_value, self.kernel_count_addr))
+ 
     def write(self, record=False):
         ''' Write data into an application buffer or the kernel buffer, depending on information 
             recorded during the prepInject '''
@@ -983,9 +991,11 @@ class WriteData():
                  return None
         return eax
 
-    def windowsReadFixup(self, fd, count_addr):
-        count = self.mem_utils.readWord32(self.cpu, count_addr)
-        self.lgr.debug('writeData winReadFixup FD: 0x%x  count_addr 0x%x read count of %d total_read now: %d  read limit %d' % (fd, count_addr, count, self.total_read, self.read_limit))
+    def windowsReadFixup(self, fd, count_addr_list):
+        self.lgr.debug('writeData windowsReadFixup FD: 0x%x  count_addr_list len %d first 0x%x' % (fd, len(count_addr_list), count_addr_list[0]))
+        count = self.mem_utils.readWord32(self.cpu, count_addr_list[0])
+        retval = count
+        self.lgr.debug('writeData windowsReadFixup FD: 0x%x  count_addr 0x%x read count of %d total_read on enter to windowsReadFixup: %d  read limit %d' % (fd, count_addr_list[0], count, self.total_read, self.read_limit))
         remain = self.read_limit - self.total_read
 
         if self.total_read >= self.read_limit and self.stop_on_read:
@@ -995,7 +1005,7 @@ class WriteData():
                 self.stop_callback()
             return None
         self.total_read = self.total_read + count
-        self.lgr.debug('writeData windowsReadFixup read %d, limit %d total_read %d remain: %d no_reset: %s' % (count, self.read_limit, self.total_read, remain, self.no_reset))
+        self.lgr.debug('writeData windowsReadFixup read %d, limit %d total_read after adding count is now %d remain: %d no_reset: %s' % (count, self.read_limit, self.total_read, remain, self.no_reset))
 
         #if self.stop_on_read and self.total_read >= self.read_limit:
         if self.total_read >= self.read_limit:
@@ -1011,11 +1021,12 @@ class WriteData():
                          start = self.user_space_addr + remain
                          self.lgr.debug('writeData windowsReadFixup restored original buffer, %d bytes starting at 0x%x' % (len(self.orig_buffer[remain:count]), start))
                          self.mem_utils.writeString(self.cpu, start, self.orig_buffer[remain:count])
-
-                     self.top.writeWord(count_addr, remain, target_cpu=self.cpu, word_size=4)
-                     self.lgr.debug('writeData adjusted count from from %d to remain value of %d kernel buf consumed' % (count, remain))
-                     #rprint('**** Adjusted return value, RESET Origin ***') 
+                     for count_addr in count_addr_list:
+                         self.top.writeWord(count_addr, remain, target_cpu=self.cpu, word_size=4)
+                         self.lgr.debug('writeData adjusted count from from %d to remain value of %d at address 0x%x kernel buf consumed' % (count, remain, count_addr))
+                         #rprint('**** Adjusted return value, RESET Origin ***') 
                      self.kernel_buf_consumed = True
+                     retval = remain
                  if not self.no_call_hap and not self.tracing_io:
                      self.setCallHap()
                  # TBD why was this being deleted?
@@ -1028,6 +1039,7 @@ class WriteData():
                  if self.stop_callback is not None:
                      self.stop_callback()
                  return None
+        return retval
 
     def retHap(self, dumb, third, break_num, memory):
         #self.lgr.debug('writeData retHap phys addr 0x%x cycle: 0x%x' % (memory.physical_address, self.cpu.cycles))
@@ -1185,6 +1197,7 @@ class WriteData():
         self.tracing_io = True
 
     def didUserRead(self, fd, addr):
+        ''' will stop simulation if the fd matches and we've been told to stop '''
         if self.stop_on_read and fd == self.fd: 
             self.lgr.debug('writeData didUserRead stop_on_read fd 0x%x' % fd)
             self.doBreakSimulation('writeData didUserRead stop_on_read')
@@ -1194,20 +1207,20 @@ class WriteData():
         afl_file = os.path.join('./', name, cell_name, 'afl.pickle')
         if os.path.isfile(afl_file):
             self.lgr.debug('writeData pickle from %s' % afl_file)
-            so_pickle = pickle.load( open(afl_file, 'rb') ) 
-            #print('start %s' % str(so_pickle['text_start']))
-            if 'call_ip' in so_pickle:
-                self.call_ip = so_pickle['call_ip']
-                self.return_ip = so_pickle['return_ip']
+            afl_pickle = pickle.load( open(afl_file, 'rb') ) 
+            #print('start %s' % str(afl_pickle['text_start']))
+            if 'call_ip' in afl_pickle:
+                self.call_ip = afl_pickle['call_ip']
+                self.return_ip = afl_pickle['return_ip']
             if self.call_ip is None and self.return_ip is not None:
                 if self.cpu.architecture.startswith('arm'):
                     self.call_ip = self.return_ip - 4
                     self.lgr.debug('writeData pickle, no call_ip, hack to 4 before ret, 0x%x' % self.call_ip)
                 else:
                     self.lgr.warning("writeData pickle, no call_ip, FIX for non-arm")
-            if 'select_call_ip' in so_pickle:
-                self.select_call_ip = so_pickle['select_call_ip']
-                self.select_return_ip = so_pickle['select_return_ip']
+            if 'select_call_ip' in afl_pickle:
+                self.select_call_ip = afl_pickle['select_call_ip']
+                self.select_return_ip = afl_pickle['select_return_ip']
                 #self.lgr.debug('writeData pickle got select call_ip 0x%x' % self.select_call_ip)
             if self.select_call_ip is None and self.select_return_ip is not None:
                 if self.cpu.architecture.startswith('arm'):
@@ -1215,25 +1228,25 @@ class WriteData():
                     self.lgr.debug('writeData pickle, no select_call_ip, hack to 4 before ret, 0x%x' % self.select_call_ip)
                 else:
                     self.lgr.warning("writeData pickle, no select_call_ip, FIX for non-arm")
-            if 'addr' in so_pickle:
-                self.addr = so_pickle['addr']
+            if 'addr' in afl_pickle:
+                self.addr = afl_pickle['addr']
                 if self.addr is None:
                     self.lgr.error('loadPickle got addr of None')
-            if 'size' in so_pickle and so_pickle['size'] is not None:
-                self.max_len = so_pickle['size']
+            if 'size' in afl_pickle and afl_pickle['size'] is not None:
+                self.max_len = afl_pickle['size']
                 self.lgr.debug('writeData pickle got %d as max_len' % self.max_len)
-            if 'fd' in so_pickle:
-                self.fd = so_pickle['fd']
-            if 'addr_addr' in so_pickle:
-                self.addr_addr = so_pickle['addr_addr']
-                self.addr_size = so_pickle['addr_size']
-            if 'k_start_ptr' in so_pickle:
-                self.k_start_ptr = so_pickle['k_start_ptr']
-                self.k_end_ptr = so_pickle['k_end_ptr']
+            if 'fd' in afl_pickle:
+                self.fd = afl_pickle['fd']
+            if 'addr_addr' in afl_pickle:
+                self.addr_addr = afl_pickle['addr_addr']
+                self.addr_size = afl_pickle['addr_size']
+            if 'k_start_ptr' in afl_pickle:
+                self.k_start_ptr = afl_pickle['k_start_ptr']
+                self.k_end_ptr = afl_pickle['k_end_ptr']
 
-            if 'k_bufs' in so_pickle:
-                self.k_bufs = so_pickle['k_bufs']
-                buf_len = so_pickle['k_buf_len']
+            if 'k_bufs' in afl_pickle:
+                self.k_bufs = afl_pickle['k_bufs']
+                buf_len = afl_pickle['k_buf_len']
                 if type(buf_len) is int:
                     self.k_buf_len = []
                     for i in range(len(self.k_bufs)):
@@ -1242,21 +1255,27 @@ class WriteData():
                     self.k_buf_len = buf_len
                 self.lgr.debug('writeData pickle got %d k_bufs' % len(self.k_bufs))
 
-            if 'orig_buffer' in so_pickle:
-                self.orig_buffer = so_pickle['orig_buffer']
+            if 'orig_buffer' in afl_pickle:
+                self.orig_buffer = afl_pickle['orig_buffer']
                 self.lgr.debug('writeData load orig_buffer from pickle')
 
-            if 'user_count' in so_pickle:
-                self.user_space_count = so_pickle['user_count']
-                self.user_space_addr = so_pickle['user_addr']
+            if 'user_count' in afl_pickle:
+                self.user_space_count = afl_pickle['user_count']
+                self.user_space_addr = afl_pickle['user_addr']
                 self.lgr.debug('writeData load user_addr 0x%x count %d' % (self.user_space_addr, self.user_space_count))
                
-            if 'addr_of_count' in so_pickle: 
-                self.addr_of_count = so_pickle['addr_of_count']
+            if 'addr_of_count' in afl_pickle: 
+                self.addr_of_count = afl_pickle['addr_of_count']
                 self.lgr.debug('writeData load add_of_count 0x%x' % (self.addr_of_count))
-            if 'sp_addr_of_count' in so_pickle: 
-                self.sp_addr_of_count = so_pickle['sp_addr_of_count']
+            if 'sp_addr_of_count' in afl_pickle: 
+                self.sp_addr_of_count = afl_pickle['sp_addr_of_count']
                 self.lgr.debug('writeData load sp_add_of_count 0x%x' % (self.sp_addr_of_count))
+            if 'kernel_count_addr' in afl_pickle: 
+                self.kernel_count_addr = afl_pickle['kernel_count_addr']
+                self.lgr.debug('writeData load kernel_count_addr 0x%x' % (self.kernel_count_addr))
+            if 'first_read_length' in afl_pickle: 
+                self.first_read_length = afl_pickle['first_read_length']
+                self.lgr.debug('writeData load first_read_length 0x%x' % (self.first_read_length))
         else:
             self.lgr.debug('injectIO load, no pickle file at %s' % afl_file)
 
