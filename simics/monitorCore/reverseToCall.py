@@ -81,12 +81,13 @@ class RegisterToTrack():
 
 
 class reverseToCall():
-    def __init__(self, top, cell_name, param, task_utils, mem_utils, page_size, context_manager, name, 
+    def __init__(self, top, cell_name, param, task_utils, mem_utils, page_size, context_manager, exit_watch, name, 
                  is_monitor_running, bookmarks, logdir, run_from_snap, record_entry, reverse_mgr):
             #print('call getLogger')
             logname = '%s-%s' % (name, cell_name)
             self.lgr = resimUtils.getLogger(logname, logdir)
             self.context_manager = context_manager 
+            self.exit_watch = exit_watch 
             self.record_entry = record_entry 
             self.reverse_mgr = reverse_mgr 
             #sys.stderr = open('err.txt', 'w')
@@ -339,7 +340,7 @@ class reverseToCall():
                 done = True
                 self.cleanup(None)
                 self.top.skipAndMail()
-                self.context_manager.setExitBreaks()
+                self.exit_watch.setExitBreaks()
             elif self.isRet(instruct[1], eip):
                 ''' First step back from a reverse step over got a ret.  Assume previous instruction is a call '''
                 SIM_run_alone(self.tryBackToCall, None)
@@ -435,7 +436,7 @@ class reverseToCall():
         #self.top.restoreDebugBreaks(was_watching=True)
         self.top.skipAndMail()
         self.lgr.debug('tryBackToCallStopped did skipAndMail')
-        self.context_manager.setExitBreaks()
+        self.exit_watch.setExitBreaks()
         SIM_run_command('disassemble')
 
     def jumpStopped(self, dumb, one, exception, error_string):
@@ -1333,7 +1334,7 @@ class reverseToCall():
  
     def cleanup(self, addr_list):
         self.lgr.debug('reverseToCall cleanup')
-        self.context_manager.setExitBreaks()
+        self.exit_watch.setExitBreaks()
         if self.stop_hap is not None:
             self.top.RES_delete_stop_hap_run_alone(None, your_stop=True)
             self.stop_hap = None
