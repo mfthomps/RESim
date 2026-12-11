@@ -33,6 +33,7 @@ import syscall
 import resimUtils
 from resimHaps import *
 import winNTSTATUS
+import winSyscall
 '''
 Handle returns to user space from system calls.  May result in call_params matching.  NOTE: stop actions (stop_action) for 
 matched parameters are handled by the stopHap in the syscall module that handled the call.
@@ -49,7 +50,6 @@ class WinCallExit():
         self.mem_utils = mem_utils
         self.context_manager = context_manager
         self.traceProcs = traceProcs
-        self.exit_info = {}
         self.matching_exit_info = None
         self.exit_tids = {}
         self.trace_procs = []
@@ -155,7 +155,8 @@ class WinCallExit():
         
         # variable to determine if we are going to be doing 32 or 64 bit syscall
         word_size = exit_info.word_size
-        exit_info.syscall_instance.rmPendingCall(tid)
+        if exit_info.syscall_instance is not None:
+            exit_info.syscall_instance.rmPendingCall(tid)
         if eax != 0:
             if exit_info.matched_param is not None and exit_info.matched_param.subcall == 'BIND':
                 ''' TBD why does this need special case?  remove it?''' 
@@ -387,7 +388,10 @@ class WinCallExit():
         elif callname == 'CreateDirectoryObject': 
             handle = self.mem_utils.readWord32(self.cpu, exit_info.retval_addr)
             trace_msg = trace_msg + ' returned handle: 0x%x'
-        elif callname in ['DeviceIoControlFile'] and exit_info.socket_callname is not None:
+        elif callname in ['DeviceIoControlFile']: 
+
+            if exit_info.socket_callname is None: 
+                exit_info = self.getExitInfoForSnapshot(tid, frame, exit_info)
             trace_msg = trace_msg + ' ' + exit_info.socket_callname
 
             if exit_info.socket_callname in ['BIND', 'GET_SOCK_NAME']:
@@ -423,8 +427,22 @@ class WinCallExit():
                     trace_msg = trace_msg+' handle: 0x%x' % exit_info.old_fd
                 
                 else: 
-                    if self.read_fixup_callback is not None:
-                        self.read_fixup_callback(exit_info.old_fd, exit_info.retval_addr)
+                    if self.read_fixup_callback is not None and exit_info.socket_callname.startswith('RECV') and exit_info.asynch_handler is None:
+                        if exit_info.count_addr is None:
+                            if self.os_type == 'WINXP': 
+                                exit_info.count_addr = exit_info.frame['param5'] + 4
+                            else:
+                                exit_info.count_addr = exit_info.frame['param5'] + 8
+                            self.lgr.debug('winCallExit count_addr was None  TBD fix this elsewhere')
+                        self.lgr.debug('winCallExit call read_fixup_callback')
+                        addr_list = []
+                        addr_list.append(exit_info.delay_count_addr)
+                        addr_list.append(exit_info.count_addr)
+                        if exit_info.msc is not None:
+                            addr_list.append(exit_info.msc)
+                        else:
+                            self.lgr.debug('winCallExit no msc in exit_info??')
+                        self.read_fixup_callback(exit_info.old_fd, addr_list)
 
                     if exit_info.asynch_handler is not None:
                         self.matching_exit_info = exit_info
@@ -548,8 +566,6 @@ class WinCallExit():
                 self.context_manager.genDeleteHap(self.exit_hap[eip], immediate=True)
                 #self.lgr.debug('sharedSyscall stopTrace removed exit hap for eip 0x%x context %s' % (eip, str(context)))
             self.exit_tids[context] = {}
-        for eip in self.exit_hap:
-            self.exit_info[eip] = {}
 
     def openCallParams(self, exit_info):
             if exit_info.matched_param is not None and type(exit_info.matched_param) is str:
@@ -576,3 +592,15 @@ class WinCallExit():
     def setSelectFixup(self, callback):
         self.lgr.debug('winCall exit setSelectFixup TBD not yet used')
 
+    def getExitInfoForSnapshot(self, tid, frame, exit_info):
+        self.lgr.debug('winCallExit getExitInfoForSnapshot tid:%s' % tid)
+        exit_info.delay_count_addr, exit_info.msc = winSyscall.getDelayCountAddr(exit_info.frame, exit_info.word_size, tid, self.mem_utils, self.cpu, self.lgr)
+        operation, exit_info.socket_callname = winSyscall.getIOOperation(exit_info.frame)
+        exit_info.old_fd = frame['param1']
+        if exit_info.socket_callname in ['RECV', 'RECV_DATAGRAM', 'SEND', 'SEND_DATAGRAM']:
+            exit_info.retval_addr = winSyscall.getIOBufAddr(frame, exit_info.word_size, self.mem_utils, self.cpu, self.os_type, self.lgr)
+            count_value = winSyscall.getIOCount(frame, exit_info.word_size, self.mem_utils, self.cpu, self.lgr)
+            exit_info.count = count_value & 0xFFFFFFFF
+        elif exit_info.socket_callname in ['ACCEPT', '12083_ACCEPT']:
+            exit_info.new_fd = winSyscall.getAcceptFD(exit_info.socket_callname, frame, exit_info.word_size, self.mem_utils, self.cpu, self.os_type, self.lgr)
+        return exit_info
