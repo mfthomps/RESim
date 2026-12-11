@@ -65,3 +65,9 @@ def getOpMap():
     for op in op_map_vals:
         retval[op_map_vals[op]] = op
     return retval
+
+def getOpCmd(val):
+    for op in op_map_vals:
+        if op_map_vals[op] == val:
+            return op
+    return None
