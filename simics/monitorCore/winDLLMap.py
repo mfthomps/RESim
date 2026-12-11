@@ -178,7 +178,7 @@ class WinDLLMap():
         for pid in self.sections:
             #self.lgr.debug('windDLL loadPickle check pid:%s' % pid)
             if pid not in self.text:
-                prog = self.top.getProgName(pid)
+                prog = self.top.getProgName(pid, quiet=True)
                 if prog is not None:
                     self.lgr.debug('winDLL TBD is this a windows path? %s if so fix this' % prog)
                     prog_base = ntpath.basename(prog)
@@ -190,7 +190,7 @@ class WinDLLMap():
                             self.lgr.debug('winDLL loadPickle pid:%s added missing text for %s' % (pid, sec.fname))
                             self.text[pid] = sec
                 else:
-                    self.lgr.warning('winDLL loadPickle no prog for pid:%s' % pid)
+                    self.lgr.debug('winDLL loadPickle no prog for pid:%s, may have gone away since recorded' % pid)
         self.lgr.debug('winDLL loadPickle, have %d texts and %d section list pids' % (len(self.text), len(self.section_map)))
         #for pid in self.text:
         #    self.lgr.debug('winDLL loadPickle have text for pid:%s' % pid)
@@ -312,11 +312,12 @@ class WinDLLMap():
                                 #
                                 #  Pending processes. Below is not for DLLs
                                 #
-                                ethread = self.task_utils.getCurThreadRec()
-                                full_path = self.top.getFullPath(fname=pp)
-                                win_prog_info = winProg.getWinProgInfo(self.cpu, self.mem_utils, ethread, full_path, os_type, self.lgr)
-                                self.addText(pp, tid, win_prog_info.load_addr, win_prog_info.text_size, win_prog_info.machine, 
-                                            win_prog_info.image_base, win_prog_info.text_offset, full_path)
+                                #ethread = self.task_utils.getCurThreadRec()
+                                #full_path = self.top.getFullPath(fname=pp)
+                                #win_prog_info = winProg.getWinProgInfo(self.cpu, self.mem_utils, ethread, full_path, os_type, self.lgr)
+                                #self.addText(pp, tid, win_prog_info.load_addr, win_prog_info.text_size, win_prog_info.machine, 
+                                #            win_prog_info.image_base, win_prog_info.text_offset, full_path)
+                                wind_prog_info = self.addWinProgInfo(tid, pp, os_type)
                                 if win_prog_info.text_size is None:
                                     self.lgr.error('WinDLLMap mapSection text_size is None for %s' % comm)
                                 if win_prog_info.load_addr is None:
@@ -346,9 +347,10 @@ class WinDLLMap():
                                 self.lgr.error('WinDLLMap mapSection got None for win_prog_info for path %s' % full_path)
                             self.addText(prog_name, tid, win_prog_info.load_addr, win_prog_info.text_size, win_prog_info.machine, win_prog_info.image_base, win_prog_info.text_offset, full_path)
                         elif self.text[pid].load_addr is None:
-                            ethread = self.task_utils.getCurThreadRec()
+                            #ethread = self.task_utils.getCurThreadRec()
                             #prog_name = self.top.getProgName(tid)
-                            text_load_addr = winProg.getLoadAddress(self.cpu, self.mem_utils, ethread, prog_name, self.top.osType(target=self.cell_name), self.lgr)
+                            eproc = self.task_utils.getCurProcRec()
+                            text_load_addr = winProg.getLoadAddress(self.cpu, self.mem_utils, eproc, prog_name, self.top.osType(target=self.cell_name), self.lgr)
                             if text_load_addr is not None:
                                 self.text[pid].load_addr = text_load_addr
                                 self.lgr.debug('WinDLLMap mapSection got load_addr 0x%x for text for pid %s' % (text_load_addr, pid))
@@ -955,11 +957,16 @@ class WinDLLMap():
         load_info = None
         cpu, comm, tid = self.task_utils.curThread() 
         pid = self.pidFromTID(tid)
+        if pid not in self.text:
+           self.lgr.debug('winDLL getLoadInfo pid %s not in text, try adding it for %s' % (pid, comm))
+           os_type = self.top.osType(target=self.cell_name)
+           wind_prog_info = self.addWinProgInfo(tid, comm, os_type)
         if pid in self.text:
             dll_info = self.text[pid]
             if dll_info.load_addr is None:
-                ethread = self.task_utils.getCurThreadRec()
-                text_load_addr = winProg.getLoadAddress(self.cpu, self.mem_utils, ethread, comm, self.top.osType(target=self.cell_name), self.lgr)
+                #ethread = self.task_utils.getCurThreadRec()
+                eproc = self.task_utils.getCurProcRec()
+                text_load_addr = winProg.getLoadAddress(self.cpu, self.mem_utils, eproc, comm, self.top.osType(target=self.cell_name), self.lgr)
                 dll_info.load_addr = text_load_addr
                 if dll_info.load_addr is None:
                     self.lgr.debug('winDLL getLoadInfo load_addr None for text[%s] %s' % (pid, dll_info.fname))
@@ -1074,3 +1081,11 @@ class WinDLLMap():
 
     def getTextOffset(self, prog_in):
         return 0
+
+    def addWinProgInfo(self, tid, prog, os_type):
+            #ethread = self.task_utils.getCurThreadRec()
+            eproc = self.task_utils.getCurProcRec()
+            full_path = self.top.getFullPath(fname=prog)
+            win_prog_info = winProg.getWinProgInfo(self.cpu, self.mem_utils, eproc, full_path, os_type, self.lgr)
+            self.addText(prog, tid, win_prog_info.load_addr, win_prog_info.text_size, win_prog_info.machine, 
+                        win_prog_info.image_base, win_prog_info.text_offset, full_path)
