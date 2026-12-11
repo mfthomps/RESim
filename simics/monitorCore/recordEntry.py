@@ -179,7 +179,7 @@ class RecordEntry():
         return retval
 
     def clearEnterCycles(self):
-        self.lgr.debug('clearEnterCycles')
+        self.lgr.debug('recordEntry clearEnterCycles')
         self.sysenter_cycles.clear()
 
     def getRecentCycleFrame(self, tid):
@@ -192,14 +192,16 @@ class RecordEntry():
         ret_cycles = None
         if self.cpu is not None:
             cur_cycles = self.cpu.cycles
-            #self.lgr.debug('getRecentCycleFrame tid %s' % tid)
+            #self.lgr.debug('recordEntry getRecentCycleFrame tid %s' % tid)
             if tid in self.recent_cycle:
                 ret_cycles, frame = self.recent_cycle[tid]
             else:
-                #self.lgr.debug('getRecentCycleFrame tid %s not there' % tid)
+                #self.lgr.debug('recordEntry getRecentCycleFrame tid %s not there' % tid)
+                #for atid in self.recent_cycle:
+                #    self.lgr.debug('\t was tid:%s'% atid)
                 pass
         else:
-            self.lgr.debug('getRecentCycleFrame cpu was None')
+            self.lgr.debug('recordEntry getRecentCycleFrame cpu was None')
         return frame, ret_cycles
 
     def getPreviousCycleFrame(self, tid, cpu=None):
@@ -208,17 +210,17 @@ class RecordEntry():
         ret_cycles = None
         if cpu is None:
             cur_cycles = self.cpu.cycles
-            self.lgr.debug('getPreviousCycleFrame tid %s cur_cycles 0x%x' % (tid, cur_cycles))
+            self.lgr.debug('recordEntry getPreviousCycleFrame tid %s cur_cycles 0x%x' % (tid, cur_cycles))
         else:
             cur_cycles = cpu.cycles
-            self.lgr.debug('getPreviousCycleFrame tid %s cur_cycles 0x%x from given cpu' % (tid, cur_cycles))
+            self.lgr.debug('recordEntry getPreviousCycleFrame tid %s cur_cycles 0x%x from given cpu' % (tid, cur_cycles))
         cycles = None
         prev_cycles = None
         if tid in self.sysenter_cycles:
             got_it = None
             for cycles in sorted(self.sysenter_cycles[tid]):
                 if prev_cycles is not None and cycles > cur_cycles:
-                    self.lgr.debug('getPreviousCycleFrame found cycle 0x%x just prior to current 0x%x' % (prev_cycles, cur_cycles))
+                    self.lgr.debug('recordEntry getPreviousCycleFrame found cycle 0x%x just prior to current 0x%x' % (prev_cycles, cur_cycles))
                     got_it = prev_cycles
                     break
                 else:
@@ -230,9 +232,9 @@ class RecordEntry():
             elif cycles is not None:
                 frame = self.sysenter_cycles[tid][cycles] 
                 ret_cycles = cycles
-                self.lgr.debug('getPreviousCycleFrame did not find cycle greater than 0x%x, returning newest cycle 0x%x' % (cur_cycles, cycles))
+                self.lgr.debug('recordEntry getPreviousCycleFrame did not find cycle greater than 0x%x, returning newest cycle 0x%x' % (cur_cycles, cycles))
         else:
-            self.lgr.debug('getPreviousCycleFrame tid not in sysenter_cycles')
+            self.lgr.debug('recordEntry getPreviousCycleFrame tid not in sysenter_cycles')
         return frame, ret_cycles
 
     def loadPickle(self, name):
@@ -244,7 +246,7 @@ class RecordEntry():
             pickle_cycle = pickle.load( open(record_entry_file, 'rb') ) 
             for tid in pickle_cycle:
                 self.recent_cycle[str(tid)] = pickle_cycle[tid]
-                self.lgr.debug('loadPickle tid %s frame %s' % (tid, str(self.recent_cycle[tid])))
+                self.lgr.debug('recordEntry loadPickle tid %s frame %s' % (tid, str(self.recent_cycle[tid])))
             #self.recent_cycle = rev_call_pickle['recent_cycle']
 
     def pickleit(self, name, cell_name):
