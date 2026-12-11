@@ -34,7 +34,7 @@ import resimUtils
 import net
 class WinDelay():
     def __init__(self, top, cpu, tid, comm, exit_info, sock_addr, mem_utils, context_manager, trace_mgr, 
-                  call_name, kbuffer, fd, count, stop_action, lgr, watch_count_addr=True):
+                  call_name, kbuffer, fd, count, stop_action, lgr, watch_count_addr=True, hack_count=0, my_write_data=None):
         self.top = top
         self.cpu = cpu
         self.tid = tid
@@ -69,8 +69,8 @@ class WinDelay():
         ''' Control when to generate watch marks and trace messages'''
         self.did_exit = False
 
-        ''' wth?'''
-        self.hack_count = 0
+        # kernel seems to write to the count address twice.  but only once if starting from snapshot within the receive call.
+        self.hack_count = hack_count
 
         ''' Count provided by writeData, e.g., for injectIO.  WinDelay created just for purpose of returning to user space and setting data watch'''
         if watch_count_addr:
@@ -88,6 +88,8 @@ class WinDelay():
         self.read_fixup_callback = None
 
         self.traceFiles = self.top.getTraceFiles()
+        # hack to let us set read_fixup callbacks to writeData
+        self.my_write_data = my_write_data
 
     def setDataWatch(self, data_watch, linger):
         #self.lgr.debug('winDelay setDataWatch')
@@ -171,7 +173,9 @@ class WinDelay():
     def getIOData(self, return_count, count_addr):
         #return_count = self.mem_utils.readWord32(self.cpu, self.exit_info.count_addr)
         self.lgr.debug('winDelay getIOData tid:%s read count from 0x%x got 0x%x did exit? %r' % (self.tid, count_addr, return_count, self.did_exit))
-        if return_count == 0:
+        if return_count is None:
+            self.lgr.debug('winDelay return count of None.  now what?')
+        elif return_count == 0:
             self.lgr.debug('winDelay return count of zero.  now what?')
         else:
             max_read = min(return_count, 500)
@@ -231,6 +235,7 @@ class WinDelay():
 
     def writeCountHap(self, dumb, third, forth, memory):
         ''' Invoked when the count address is written to '''
+        self.lgr.debug('winDelay writeCountHap') 
         if self.count_write_hap is None or self.context_manager.isReverseContext():
             return
         if not self.did_exit and self.hack_count < 1 and memory.size <= 8:
@@ -314,7 +319,9 @@ class WinDelay():
 
     def exitingKernel(self, trace_msg, not_ready, read_fixup_callback):
         retval = False
-        if self.call_name in ['RECV_DATAGRAM', 'RECV', 'ReadFile']:
+        self.lgr.debug('winDelay exitingKernel self.call_name %s exit_info.call_name %s exit_info.socket_callname %s' % (self.call_name, self.exit_info.callname,
+           self.exit_info.socket_callname))
+        if self.exit_info.socket_callname in ['RECV_DATAGRAM', 'RECV'] or self.exit_info.callname ==  'ReadFile': 
             self.lgr.debug('winDelay exitingKernel set read_fixup_callback to %s' % read_fixup_callback)
             self.read_fixup_callback = read_fixup_callback
         if self.trace_msg is not None or not not_ready:
@@ -332,10 +339,13 @@ class WinDelay():
                     if self.read_fixup_callback is not None:
                         # adjust return count and track data read from kernel buffer if applicable
                         self.lgr.debug('winDelay exitingKernel call read fixup callback')
-                        fixed_count = self.read_fixup_callback(self.exit_info.old_fd, self.exit_info.delay_count_addr)
+                        fixed_count = self.read_fixup_callback(self.exit_info.old_fd, [self.exit_info.delay_count_addr])
                         self.read_fixup_callback = None 
+                    else:
+                        self.lgr.debug('winDelay exitingKernel, no read_fixup_callback')
+                        fixed_count = return_count
 
-                    self.getIOData(return_count, self.exit_info.delay_count_addr)
+                    self.getIOData(fixed_count, self.exit_info.delay_count_addr)
                     if self.data_watch is not None or (self.exit_info is not None and self.exit_info.matched_param is not None and self.exit_info.matched_param.break_simulation):
                         self.doDataWatch(False)
                     combined_msg = trace_msg + ' '+self.trace_msg
@@ -363,7 +373,7 @@ class WinDelay():
                 if self.read_fixup_callback is not None:
                     # adjust return count and track data read from kernel buffer if applicable
                     self.lgr.debug('winDelay exitingKernel after data and count already written, call read fixup callback')
-                    fixed_count = self.read_fixup_callback(self.exit_info.old_fd, self.exit_info.delay_count_addr)
+                    fixed_count = self.read_fixup_callback(self.exit_info.old_fd, [self.exit_info.delay_count_addr])
                     self.read_fixup_callback = None 
         else:
             self.lgr.debug('winDelay exitingKernel tid:%s did not yet see data' % self.tid)
@@ -377,3 +387,9 @@ class WinDelay():
 
     def deviceNotReady(self):
         self.device_not_ready = True
+
+    def getMyWriteData(self):
+        return self.my_write_data
+
+    def setCallname(self, callname):
+        self.call_name = callname
