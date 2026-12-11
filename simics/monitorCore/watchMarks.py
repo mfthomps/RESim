@@ -1886,6 +1886,7 @@ class WatchMarks():
                 entry['length'] = mark.mark.len
                 entry['fd'] = mark.mark.fd
                 entry['data_stream'] = mark.mark.data_stream
+                entry['msg'] = mark.mark.msg
             elif isinstance(mark.mark, DataMark) and not mark.mark.modify and not mark.mark.ad_hoc:
                 entry['mark_type'] = 'read' 
                 entry['addr'] = mark.mark.addr
