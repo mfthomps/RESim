@@ -96,6 +96,9 @@ class SharedSyscall():
         self.hack_exit_tid = None
         self.lgr.debug('sharedSyscall traceFiles: %s' % self.traceFiles)
 
+        # odd duplicate invocation of hap, with first one disappearing in mid thread
+        self.recent_cycle = 0
+
     def trackSO(self, track_so):
         #self.lgr.debug('sharedSyscall track_so %r' % track_so)
         self.track_so = track_so
@@ -212,6 +215,9 @@ class SharedSyscall():
         self.hack_exit_tid = tid
         if tid not in self.exit_info:
             self.exit_info[tid] = {}
+        if 'writeData' in self.exit_info[tid]:
+            del self.exit_info[tid]['writeData']
+            self.lgr.debug('sharedSyscall addExitHap replacing writeData exit with %s' % name)
         self.exit_info[tid][name] = exit_info
         if self.traceProcs is not None:
             self.trace_procs.append(tid)
@@ -220,7 +226,7 @@ class SharedSyscall():
             current_context = self.cpu.current_context
         else:
             current_context = context_override
-        #self.lgr.debug('sharedSyscall addExitHap tid:%s name %s current_context %s cell %s cycle: 0x%x' % (tid, name, str(current_context), cell, self.cpu.cycles))
+        self.lgr.debug('sharedSyscall addExitHap tid:%s name %s current_context %s cell %s cycle: 0x%x' % (tid, name, str(current_context), cell, self.cpu.cycles))
         #if exit_info is not None:
         #    self.lgr.debug('sharedSyscall addExitHap exit_info.name %s' % exit_info.callname)
         #else:
@@ -722,6 +728,10 @@ class SharedSyscall():
         if cpu is None:
             #self.lgr.error('sharedSyscall exitHap got nothing from curThread')
             return
+        #if cpu.cycles == self.recent_cycle:
+        #    self.lgr.debug('sharedSyscall exitHap same cycle as last time, bail')
+        #    return
+        #self.rcent_cycle = cpu.cycles
         if self.cpu.architecture == 'ppc32':
             r7 = self.mem_utils.getRegValue(self.cpu, 'r7')
             if r7 > self.param.kernel_base:
@@ -745,14 +755,14 @@ class SharedSyscall():
                     exit_info = self.exit_info[tid][name]
                 except:
                     continue
-                #self.lgr.debug('exitHap tid:%s name: %s' % (tid, name))
+                self.lgr.debug('sharedSyscall exitHap tid:%s name: %s break_num: %d  cycle: 0x%x' % (tid, name, break_num, self.cpu.cycles))
                 if self.win_call_exit is not None:
                     did_exit = self.win_call_exit.handleExit(exit_info, tid, comm)
                 else:
                     did_exit = self.handleExit(exit_info, tid, comm)
         else:
             if self.win_call_exit is not None:
-                #self.lgr.debug('sharedSyscall exitHap tid:%s not in exit_info' % tid)
+                self.lgr.debug('sharedSyscall exitHap tid:%s not in exit_info. break_num %d cycle: 0x%x' % (tid, break_num, self.cpu.cycles))
                 did_exit = self.win_call_exit.handleExit(None, tid, comm)
             else:
                 did_exit = self.handleExit(None, tid, comm)
@@ -2057,3 +2067,25 @@ class SharedSyscall():
         elif comm in self.pending_clone_comm:
             retval = self.pending_clone_comm[comm] 
         return retval
+
+    def getExitInfoForSnapshot(self, tid, name):
+        frames = self.top.getDbgFrames()
+        exit_info = None
+        if tid in frames:
+            frame = frames[tid]
+            callnum = frame['syscall_num']
+            callname = self.task_utils.syscallName(callnum) 
+            word_size = self.top.getWordSize()
+            self.lgr.debug('sharedSyscall getExitInfoForSnapshot set word_size to %d for tid:%s name %s' % (word_size, tid, name))
+            comm = self.task_utils.getCommFromTid(tid)
+            compat32 = self.top.compat32(tid=tid)
+            exit_info = syscall.ExitInfo(None, self.cpu, tid, comm, callnum, callname, compat32, frames[tid])
+            exit_info.word_size = word_size
+            if self.win_call_exit is not None:
+                exit_info = self.win_call_exit.getExitInfoForSnapshot(tid, frame, exit_info)
+            if tid not in self.exit_info:
+                self.exit_info[tid] = {}
+            self.exit_info[tid][name] = exit_info
+        else:
+            self.lgr.debug('sharedSyscall getExitInfoForSnapshot no syscall in kernel for tid:%s' % tid)
+        return exit_info
