@@ -1173,3 +1173,9 @@ def decodePollEvents(events_mask):
 
     return matched_flags
 
+def itemInString(string, items):
+    for i in items:
+        if i in string:
+            return True
+    return False
+
