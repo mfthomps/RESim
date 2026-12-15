@@ -50,6 +50,8 @@ class PrepInjectWatch():
 
         self.read_count_addr = None
         self.stop_hap = None
+        self.kernel_count_address = None
+        self.first_read_length = None
 
     def doInject(self, snap_name, watch_mark):
         ''' Find kernel buffer used for read/recv calls '''
@@ -67,11 +69,15 @@ class PrepInjectWatch():
                 self.lgr.debug('prepInjectWatch given mark is %s' % msg)
                 if 'ioctl' in msg:
                     is_ioctl = True
+                if 'data:' not in msg:
+                    read_wating = True
             else:
                 self.lgr.error('prepInjectWatch given mark not a call mark, is %s' % mark.mark.getMsg())
                 self.top.quit()
         if self.kbuffer is None:
-            self.kbuffer = kbuffer.Kbuffer(self.top, self.cpu, self.context_manager, self.mem_utils, self.dataWatch, self.lgr, stop_when_done=True)
+            # TBD remove this?
+            self.lgr.error('prepInjectWatch doInject kbuffer was none.')
+            self.kbuffer = kbuffer.Kbuffer(self.top, self.cpu, self.context_manager, self.mem_utils, self.dataWatch, None, self.lgr, stop_when_done=True)
             next_call = self.dataWatch.nextCallMark()
             if next_call is None:
                 self.lgr.error('prepInjectWatch doInject lacks kbuffer and there are no call marks.')
@@ -92,12 +98,17 @@ class PrepInjectWatch():
             return
 
         if self.kbuffer is not None:
+            
             k_buf_len_list = self.kbuffer.getBufLength()
             self.lgr.debug('prepInjectWatch kbuffer exists, first buf len reported as 0x%x' %  k_buf_len_list[0])
             if len(k_buf_len_list) == 0 or k_buf_len_list[0] == 0:
                 self.lgr.error('prepInjectWatch kbuffer is empty.  Exit')
                 self.top.quit()
-            
+          
+            if self.top.isWindows():
+                self.kernel_count_address = self.kbuffer.getKernelCountAddress()
+                self.first_read_length = self.kbuffer.getFirstReadLength()
+ 
             ''' Watch mark should leave us after the return '''
             self.ret_ip = self.top.getEIP(self.cpu)
            
@@ -203,7 +214,8 @@ class PrepInjectWatch():
         elif is_ioctl:
             pickDict['addr_of_count'] = self.read_count_addr
             self.lgr.debug('prepInjectWatch pickleit saving addr_of_count 0x%x' % self.read_count_addr)
-
+        pickDict['kernel_count_addr'] = self.kernel_count_address
+        pickDict['first_read_length'] = self.first_read_length
         afl_file = os.path.join('./', self.snap_name, self.cell_name, 'afl.pickle')
         with open( afl_file, "wb") as fh:
             pickle.dump( pickDict, fh)
