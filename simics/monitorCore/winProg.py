@@ -45,15 +45,19 @@ def getWinProgInfo(cpu, mem_utils, eproc, full_path, os_type, lgr):
     text_size, machine, image_base, text_offset = getSizeAndMachine(full_path, lgr)
     return WinProgInfo(load_address, text_offset, text_size, machine, image_base)
 
+def getPeb(cpu, mem_utils, eproc, os_type, lgr):
+    retval = None
+    if os_type == 'WIN10':
+        peb_offset = win10_offsets.PEB_ADDR
+    else:
+        peb_offset = win7_offsets.PEB_ADDR
+    peb_addr = eproc+peb_offset
+    lgr.debug('winProg getPeb eproc 0x%x peb_offset 0x%x peb_addr 0x%x' % (eproc, peb_offset, peb_addr))
+    peb = mem_utils.readPtr(cpu, peb_addr)
+    return peb
+
 def getLoadAddress(cpu, mem_utils, eproc, prog, os_type, lgr):
-        retval = None
-        if os_type == 'WIN10':
-            peb_offset = win10_offsets.PEB_ADDR
-        else:
-            peb_offset = win7_offsets.PEB_ADDR
-        peb_addr = eproc+peb_offset
-        lgr.debug('winProg getLoadAddress eproc 0x%x peb_offset 0x%x peb_addr 0x%x prog %s' % (eproc, peb_offset, peb_addr, prog))
-        peb = mem_utils.readPtr(cpu, peb_addr)
+        peb = getPeb(cpu, mem_utils, eproc, os_type, lgr)
         if peb is not None:
             image_load_addr_addr = peb + 0x10
             lgr.debug('winProg getLoadAddress peb 0x%x addr_addr 0x%x' % (peb, image_load_addr_addr))
@@ -65,6 +69,22 @@ def getLoadAddress(cpu, mem_utils, eproc, prog, os_type, lgr):
         else:
             lgr.error('winProg getLoadAddress peb read as None')
         return retval
+
+def getCurrentDirectory(cpu, mem_utils, eproc, os_type, lgr):
+        peb = getPeb(cpu, mem_utils, eproc, os_type, lgr)
+        if peb is not None:
+            user_process_parameters = peb + 0x20
+            process_params = mem_utils.readWord(cpu, user_process_parameters)
+            print('user_process_parameters 0x%x  process_params 0x%x' % (user_process_parameters, process_params))
+            path_struct = process_params+0x38
+            print('cwd path struct 0x%x' % path_struct)
+            handle = process_params+0x48
+            print('cwd handle 0x%x' % handle)
+            dll_path = process_params+0x50
+            print('dll_path 0x%x' % dll_path)
+        else: 
+            print('peb is None')
+
 
 def getSizeAndMachine(full_path, lgr):
     size = None
