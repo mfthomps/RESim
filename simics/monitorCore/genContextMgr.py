@@ -1765,6 +1765,8 @@ class GenContextMgr():
                 if comm not in self.only_progs:
                     self.lgr.debug('contextManager loadOnlyList  current comm of %s should be ignored, so set ignore context' % comm)
                     self.restoreIgnoreContext()
+                else:
+                    self.lgr.debug('contextManager loadOnlyList  current comm of %s is in only_progs' % comm)
         return retval
 
     def loadIgnoreThreadList(self, fname):
