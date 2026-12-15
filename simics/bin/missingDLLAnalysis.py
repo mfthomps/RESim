@@ -36,7 +36,7 @@ def checkMissingDLLs(ini, somap, lgr, root_prefix=None, generate=True):
         retval = True
         for line in fh:
             lower = line.lower()
-            if 'libc' in lower or 'qt5core' in lower or 'libstd' in lower or 'libgcc' in lower or 'msvcrt' in lower:
+            if resimUtils.itemInString(lower, ['libc', 'qt5core', 'libstd', 'libgcc', 'msvcrt', 'ucrtbase']):
                fname = line.split(' ', 4)[4].strip()
                #print(fname)
                analysis = resimUtils.getAnalysisPath(ini, fname, lgr=lgr, root_prefix=root_prefix)
