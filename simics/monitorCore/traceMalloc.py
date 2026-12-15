@@ -21,6 +21,8 @@ class TraceMalloc():
         self.comm = comm
         self.trace_mgr = trace_mgr
         self.callback = callback
+        # TBD should be able to pass target?
+        self.word_size = self.top.getWordSize()
         self.setBreaks()
 
     class MallocRec():
@@ -45,20 +47,20 @@ class TraceMalloc():
 
     def setBreaks(self):
         if self.fun_mgr is not None:
-            malloc_fun_addr = self.fun_mgr.getFunEntry('malloc')
+            malloc_fun_addr = self.fun_mgr.getFunEntry('malloc', word_size=self.word_size)
             if malloc_fun_addr is not None:
                 malloc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, malloc_fun_addr, 1, 0)
                 self.malloc_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.mallocHap, 'malloc', malloc_break, 'malloc')
 
-                calloc_fun_addr = self.fun_mgr.getFunEntry('calloc')
+                calloc_fun_addr = self.fun_mgr.getFunEntry('calloc', word_size=self.word_size)
                 calloc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, calloc_fun_addr, 1, 0)
                 self.calloc_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.callocHap, 'calloc', calloc_break, 'calloc')
 
-                realloc_fun_addr = self.fun_mgr.getFunEntry('realloc')
+                realloc_fun_addr = self.fun_mgr.getFunEntry('realloc', word_size=self.word_size)
                 realloc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, realloc_fun_addr, 1, 0)
                 self.calloc_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.reallocHap, 'realloc', realloc_break, 'realloc')
 
-                free_fun_addr = self.fun_mgr.getFunEntry('free')
+                free_fun_addr = self.fun_mgr.getFunEntry('free', word_size=self.word_size)
                 free_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, free_fun_addr, 1, 0)
                 self.free_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.freeHap, None, free_break, 'free')
                 self.lgr.debug('TraceMalloc setBreaks on malloc 0x%x and free 0x%x' % (malloc_fun_addr, free_fun_addr))
