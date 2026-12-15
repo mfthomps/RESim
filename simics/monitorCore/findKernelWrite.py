@@ -42,7 +42,7 @@ import os
     the load of the register whose value was stored to memory.
 '''
 class findKernelWrite():
-    def __init__(self, top, cpu, cell, addr, task_utils, mem_utils, context_manager, param, 
+    def __init__(self, top, cpu, cell, addr, task_utils, mem_utils, context_manager, exit_watch, param, 
                  bookmarks, dataWatch, reverse_mgr, lgr, rev_to_call=None, num_bytes = 1, satisfy_value=None, kernel=False, prev_buffer=False, track=False):
         self.stop_write_hap = None
         self.task_utils = task_utils
@@ -51,6 +51,7 @@ class findKernelWrite():
         self.top = top
         self.param = param
         self.context_manager = context_manager
+        self.exit_watch = exit_watch
         self.dataWatch = dataWatch
         self.reverse_mgr = reverse_mgr
         self.cpu = cpu
@@ -461,7 +462,11 @@ class findKernelWrite():
            self.lgr.debug('findKernelWrite skipAlone self.memory_transaction is None')
            value = None
         else:
-            value = self.mem_utils.readMemory(self.cpu, self.addr, self.memory_transaction.size)
+            if self.memory_transaction.size > 8:
+                read_size = 8
+            else:
+                read_size = self.memory_transaction.size 
+            value = self.mem_utils.readMemory(self.cpu, self.addr, read_size)
             if value is None:
                 self.lgr.debug('findKernelWrite skipAlone self.addr 0x%x, self.memory_transaction 0x%x got None' % ((self.addr, self.memory_transaction.logical_address)))
                 frame, cycles = self.top.getRecentEnterCycle()
@@ -651,6 +656,12 @@ class findKernelWrite():
                                                             Sim_Break_Linear, Sim_Access_Execute, self.param.sysexit, 1, 0)
                     self.exit_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.exitHap, 
                                                            None, self.kernel_exit_break1, 'findKernelWrite sysexit')
+                elif self.param.sysret64 is not None:
+                    # TBD what if both sysexit and sysret64?
+                    self.kernel_exit_break1 = self.context_manager.genBreakpoint(None, 
+                                                            Sim_Break_Linear, Sim_Access_Execute, self.param.sysret64, 1, 0)
+                    self.exit_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.exitHap, 
+                                                           None, self.kernel_exit_break1, 'findKernelWrite sysret64')
                 if self.param.iretd is not None:
                     self.kernel_exit_break2 = self.context_manager.genBreakpoint(None, 
                                                             Sim_Break_Linear, Sim_Access_Execute, self.param.iretd, 1, 0)
@@ -685,7 +696,7 @@ class findKernelWrite():
             #msg = '0x%x' % eip
             #self.top.gdbMailbox(msg)
             
-            self.context_manager.setExitBreaks()
+            self.exit_watch.setExitBreaks()
              
         else:
             if not self.checkWriteValue(eip):
@@ -748,7 +759,7 @@ class findKernelWrite():
                     self.lgr.debug('findKernelWrite thinkWeWrote, call backOneAlone with offset zero?')
                     SIM_run_alone(self.backOneAlone, 0)
             
-            self.context_manager.setExitBreaks()
+            self.exit_watch.setExitBreaks()
 
     def backOneAlone(self, offset):
         ''' We think we hit a write to memory.  go back one cycle (unless ppc) and determine which register held the value written to memory '''
