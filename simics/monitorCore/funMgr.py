@@ -117,19 +117,18 @@ class FunMgr():
                 retval = True
         return retval
  
-    ''' TBD extend linux soMap to pass load addr '''
-    def add(self, path, start, offset=0, text_offset=0, alias=None):
+    def add(self, path, start, offset=0, text_offset=0, alias=None, word_size=None):
         # overloaded used for program and so, linux and windows
         # linux only uses start
         comm = self.getComm()
-        self.lgr.debug('funMgr add path %s' % path)
+        self.lgr.debug('funMgr add path %s word_size %s' % (path, word_size))
         if path is None:
             self.lgr.debug('funMgr add called with path of None')
         elif comm in self.ida_funs:
             use_offset = start
             if offset != 0:
                 use_offset = offset - text_offset
-            self.ida_funs[comm].add(path, use_offset)
+            self.ida_funs[comm].add(path, use_offset, word_size=word_size)
             if offset is not None:
                 self.lgr.debug('funMgr add call setRelocate funs path %s offset 0x%x   start 0x%x ' % (path, use_offset, start))
             else:
@@ -524,6 +523,10 @@ class FunMgr():
         if addr not in self.so_checked[comm]: 
             self.so_checked[comm].append(addr)
 
+    def getFunAddrs(self, fun_name):
+        comm = self.getComm()
+        return self.ida_funs[comm].getAllFunEntries(fun_name)
+
     def showFunAddrs(self, fun_name):
         comm = self.getComm()
         if comm not in self.ida_funs:
@@ -536,7 +539,7 @@ class FunMgr():
                 print('relocate 0x%x' % fun)
         self.ida_funs[comm].showFunEntries(fun_name)
 
-    def getFunEntry(self, fun_name):
+    def getFunEntry(self, fun_name, word_size=None):
         ''' get the loaded entry address for the named funtion.  If not in the fun list, check the exports.'''
         if fun_name is None:
             self.lgr.error('funMgr called with fun_name of None')
@@ -544,7 +547,7 @@ class FunMgr():
         retval = None
         comm = self.getComm()
         if comm in self.ida_funs:
-            retval =  self.ida_funs[comm].getFunEntry(fun_name)
+            retval =  self.ida_funs[comm].getFunEntry(fun_name, word_size=word_size)
             if retval is None:
                 if comm in self.export_funs and fun_name in self.export_funs[comm]:
                    retval = self.ida_funs[comm].getFunLoaded(self.export_funs[comm][fun_name]) 
@@ -665,7 +668,7 @@ class FunMgr():
                     self.export_funs[comm][fun_name] = exports[fname]['start']
                     #self.lgr.debug('\t%s - 0x%x' % (fun_name, exports[fname]['start']))
         else:
-            self.lgr.debug('funMgr loadExports failed to find %s' % full_path)
+            self.lgr.debug('funMgr loadExports no export file at %s' % export_path)
                 
     def isWrapperFor(self, fun1, fun2):
         retval = False
