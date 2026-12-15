@@ -420,7 +420,7 @@ class PageFaultGen():
                 else:
                     self.pending_faults[tid] = prec
                     if self.mode_hap is None:
-                        self.lgr.debug('pageFaultGen adding mode hap for fault addr 0x%x' % fault_addr)
+                        self.lgr.debug('pageFaultGen adding mode hap for fault addr 0x%x cycle: 0x%x' % (fault_addr, self.cpu.cycles))
                         self.mode_hap = RES_hap_add_callback_obj("Core_Mode_Change", cpu, 0, self.modeChanged, tid)
         #else:
         #    self.lgr.debug('pageFaultHap tid %s already in pending faults' % tid)
@@ -454,7 +454,7 @@ class PageFaultGen():
                 self.lgr.debug('pageFaultGen modeChanged wrong tid  tid:%s (%s) wanted: %s old: %d new: %d' % (tid, comm, want_tid, old, new))
             return
 
-        self.lgr.debug('pageFaultGen modeChanged tid:%s wanted: %s old: %d new: %d' % (tid, want_tid, old, new))
+        self.lgr.debug('pageFaultGen modeChanged tid:%s wanted: %s old: %d new: %d cycle: 0x%x' % (tid, want_tid, old, new, self.cpu.cycles))
         if new != Sim_CPU_Mode_Supervisor:
             self.lgr.debug('pageFaultGen modeChanged user space cycle: 0x%x' % self.cpu.cycles)
             if tid in self.pending_faults:
@@ -509,7 +509,7 @@ class PageFaultGen():
                         self.lgr.debug('pageFaultHap tid:%s user_eip: 0x%x is kernel.  TBD misses kernel ref to passed pointers' % (tid, self.user_eip))
                         del self.pending_faults[tid]
                     elif not page_boundary:
-                        self.lgr.debug('pageFaultGen modeChanged in user space 0x%x not a page boundary, assume fault. Instruct %s' % (prec.cr2, instruct[1]))
+                        self.lgr.debug('pageFaultGen modeChanged in user space 0x%x not a page boundary, assume fault. Instruct %s cycle: 0x%x' % (prec.cr2, instruct[1], self.cpu.cycles))
                         if self.afl: 
                             self.lgr.debug('pageFaultGen modeChanged is afl, stop simulation')
                             SIM_break_simulation('page fault')
