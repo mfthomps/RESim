@@ -53,6 +53,7 @@ import dataWatchManager
 import nullTestLoop
 import defaultConfig
 import userFuns
+import emx86
 MAX_WATCH_MARKS = 1000
 mem_funs = ['memcpy','memmove','memcmp','memchr', 'strcpy','strcmp','strncmp', 'strnicmp', 'strncasecmp', 'fnmatch', 'buffer_caseless_compare', 'strtok', 'strpbrk', 'strspn', 'strcspn', 
             'strcasecmp', 'strncpy', 'strlcpy', 'strtoul', 'String5toInt', 'string_strncmp', 'string_strnicmp', 'string_strlen',
@@ -233,7 +234,6 @@ class DataWatch():
         if 'IGNORE_ADDR_FILE' in comp_dict:
             ignore_file = comp_dict['IGNORE_ADDR_FILE']
             self.ignoreAddrList(ignore_file)
-
         if 'USER_FUNS' in comp_dict:
             fun_file = comp_dict['USER_FUNS']
             self.lgr.debug('dataWatch USER_FUNS is %s' % fun_file)
@@ -385,8 +385,9 @@ class DataWatch():
 
     def addFreadAlone(self, dumb):
         self.lgr.debug('dataWatch addFreadAlone')
-        self.stop_hap = self.top.RES_add_stop_callback(self.memstuffStopHap, self.freadCallback)
-        SIM_break_simulation('addFreadAlone')
+        self.top.stopAndGoAlone(self.memstuffStopHap, self.freadCallback)
+        #self.stop_hap = self.top.RES_add_stop_callback(self.memstuffStopHap, self.freadCallback)
+        #SIM_break_simulation('addFreadAlone')
 
     def checkFread(self, start, length):
         retval = False
@@ -2119,10 +2120,18 @@ class DataWatch():
             
         elif self.userFuns is not None and self.userFuns.isFun(self.mem_something.fun):
             buf_start = self.findRange(self.mem_something.src)
-            self.lgr.debug('dataWatch returnHap is userFun %s length %s' % (self.mem_something.fun, self.mem_something.length))
-            wm = self.watchMarks.copy(self.mem_something.src, self.mem_something.dest, self.mem_something.length, buf_start, Sim_Trans_Load, fun_name=self.mem_something.fun)
-            self.setRange(self.mem_something.dest, self.mem_something.length, watch_mark=wm)
-            
+            if self.userFuns.isString(self.mem_something.fun):
+                self.lgr.debug('dataWatch returnHap is string userFun %s length %s' % (self.mem_something.fun, self.mem_something.length))
+                wm = self.watchMarks.copy(self.mem_something.src, self.mem_something.dest, self.mem_something.length, buf_start, Sim_Trans_Load, fun_name=self.mem_something.fun)
+                self.setRange(self.mem_something.dest, self.mem_something.length, watch_mark=wm)
+            else:
+                self.lgr.debug('dataWatch returnHap is roll your own userFun %s' % (self.mem_something.fun))
+                msg = self.userFuns.getMsg(self.mem_something)
+                wm = self.watchMarks.mscMark(self.mem_something.fun, self.mem_something.src, msg_append=msg)
+                range_start, range_count = self.userFuns.getRange(self.mem_something)
+                if range_start is not None:
+                    self.setRange(range_start, range_count, watch_mark=wm)
+                  
 
         elif self.mem_something.fun in reg_return_funs:
             #adhoc = self.lookPushedReg()
@@ -2487,7 +2496,7 @@ class DataWatch():
                             pass
                         else:
                             ret_addr_offset = sp - self.mem_something.ret_addr_addr 
-                            self.lgr.debug('dataWatch getMemParam did step forward would record fun %s at 0x%x ret_addr ofset is %d ret_addr_addr 0x%x read ret_addr 0x%x, memsomething ret_ip 0x%x' % (fun, eip, ret_addr_offset, self.mem_something.ret_addr_addr, ret, self.mem_something.ret_ip))
+                            self.lgr.debug('dataWatch getMemParam did step forward would record fun %s at 0x%x ret_addr ofset is %d ret_addr_addr 0x%x read ret_addr 0x%x, memsomething ret_ip 0x%x cycle: 0x%x' % (fun, eip, ret_addr_offset, self.mem_something.ret_addr_addr, ret, self.mem_something.ret_ip, self.cpu.cycles))
                     else:
                         self.lgr.debug('dataWatch getMemParam ret_addr_addr is None, did step forward would record fun %s at 0x%x ret_addr ofset is None, assume lr retrun' % (fun, eip))
                     if fun not in funs_need_addr:
@@ -3580,7 +3589,7 @@ class DataWatch():
     def adHocCopy(self, addr, trans_size, dest_addr, start, length, byte_swap=False):
         retval = False
         if dest_addr != addr or byte_swap:
-            #self.lgr.debug('dataWatch adHocCopy might add address 0x%x' % dest_addr)
+            self.lgr.debug('dataWatch adHocCopy might add address 0x%x' % dest_addr)
             existing_index = self.findRangeIndex(dest_addr)
             if existing_index is None:
                 ''' TBD may miss some add hocs? not likely '''
@@ -3855,6 +3864,26 @@ class DataWatch():
             recent_instructs.append(instruct[1])
         return retval
 
+    def checkPushedMsc(self, next_ip, addr):
+        retval = False
+        fun_list = ['malloc']
+        instruct = self.top.disassembleAddress(self.cpu, next_ip)
+        self.lgr.debug('dataWatch checkPushedMsc %s call_instr 0x%x' % (instruct[1], next_ip))
+        prev_mark = self.watchMarks.getPrevMark()
+        if self.fun_mgr is not None and self.fun_mgr.isCall(instruct[1]) and isinstance(prev_mark.mark, watchMarks.PushMark):
+            self.lgr.debug('dataWatch checkPushedMsc is call')
+            fun_hex, fun = self.fun_mgr.getFunNameFromInstruction(instruct, next_ip)
+            self.lgr.debug('dataWatch checkPushedMsc fun is %s' % fun)
+            if fun_hex is not None:
+                for msc_fun in fun_list:
+                    if fun.startswith(msc_fun):
+                        prev_src = prev_mark.mark.addr
+                        retval = True
+                        self.watchMarks.rmLast()
+                        mark = self.watchMarks.mscMark(fun, prev_src, msg_append="Used in call to malloc")
+                        break
+        return retval
+
     def adjustSP(self, sp, instruct, op1, op2):
         sign = None
         retval = None
@@ -3957,7 +3986,7 @@ class DataWatch():
             track_sp = new_sp
         self.lgr.debug('dataWatch loopAdHoc, our_reg %s, eip 0x%x instruct %s starting sp 0x%x  addr: 0x%x' % (our_reg, eip, instruct[1], track_sp, addr))
         our_reg_list = [our_reg]
-        max_num = 10
+        max_num = 20
         if our_reg.startswith('xmm'):
             max_num = 100
 
@@ -3970,6 +3999,7 @@ class DataWatch():
              
             next_ip, next_instruct, mn, jump_cycles = self.getNextInstruct(next_instruct, next_ip, flags, our_reg)
             if next_ip is None:
+                self.lgr.debug('datawatch loopAdHoc, next_ip is none, bail')
                 break
             our_reg_val = self.mem_utils.getRegValue(self.cpu, our_reg)
             self.lgr.debug('dataWatch loopAdHoc mn %s next_instruct %s our_reg %s value: 0x%x next_ip 0x%x' % (mn, next_instruct[1], our_reg, our_reg_val, next_ip))
@@ -3977,9 +4007,11 @@ class DataWatch():
                 if self.cpu.architecture.startswith('arm') and mn == 'bl' and our_reg in ['x0', 'w0']:
                     self.lgr.debug('dataWatch loopAdHoc arm check ntohl')
                     adhoc = self.checkNTOHL(next_ip, addr, trans_size, start, length)
+                self.lgr.debug('datawatch loopAdHoc, sees jumpe or call, bail')
                 
                 break
             if next_instruct[1] == 'ret':
+                self.lgr.debug('datawatch loopAdHoc, sees ret, bail')
                 break
             op2, op1 = self.decode.getOperands(next_instruct[1])
             mn = self.decode.getMn(next_instruct[1])
@@ -4011,7 +4043,10 @@ class DataWatch():
                         this_sp = this_sp + word_size
                         adhoc = self.checkPushedData(this_sp, our_reg_list, next_instruct, next_ip, addr, trans_size, start, length, recent_instructs, word_size)
                 if not adhoc:
+                    self.lgr.debug('dataWatch loopAdHoc call gotAdHocDest')
                     adhoc = self.gotAdHocDest(next_ip, next_instruct, op1, op2, addr, trans_size, dest_addr, start, length, byte_swap, our_reg, our_reg_list, recent_instructs, orig_ip, orig_cycle, (move_cycles+jump_cycles), word_size)
+                    if adhoc:
+                        self.last_ad_hoc.append(dest_addr)
                     break
             elif (next_instruct[1].startswith('mov') or next_instruct[1].startswith('or')) and self.decode.isReg(op2) and self.decode.regIsPartList(op2, our_reg_list) and self.decode.isReg(op1):
                     self.lgr.debug('dataWatch loopAdHoc, adding our_reg to %s' % op1)
@@ -4020,6 +4055,12 @@ class DataWatch():
                 # TBD fix for arm
                 #self.lgr.debug('dataWatch loopAdHoc, removing %s from our_reg_list' % op1)
                 our_reg_list.remove(op1)
+            elif next_instruct[1].startswith('lea') and '[' in op2 and resimUtils.itemInString(op2, our_reg_list):
+                if op1 not in our_reg_list:
+                    our_reg_list.append(op1)
+                content = op2.split('[', 1)[1].split(']')[0]
+                reg_values[op1] = decode.getValue(content, self.cpu, self.mem_utils, lgr=self.lgr, reg_values=reg_values)
+                self.lgr.debug('dataWatch loopAdHoc %s add %s to our_reg_list dues to lea' % (next_instruct[1], op1))
             elif self.cpu.architecture in ['arm', 'arm64'] and op1 is not None and self.decode.isReg(op1) and op1 in our_reg_list and \
                                                     (next_instruct[1].startswith('mov') or next_instruct[1].startswith('sub') or next_instruct[1].startswith('add')):
                 # TBD should not remove for all subs and adds?
@@ -4045,7 +4086,8 @@ class DataWatch():
                 self.last_byteswap = self.cpu.cycles
                 self.lgr.debug('dataWatch loopAdHoc byteswap')
             elif  mn in ['test', 'cmp']:
-                flags = self.testCompare(mn, op1, op2, recent_instructs, next_ip)
+                flags = self.testCompare(mn, op1, op2, recent_instructs, next_ip, reg_values, word_size)
+                self.lgr.debug('dataWatch loopAdHoc back from testCompare flags %s' % (str(flags)))
             elif next_instruct[1].startswith('mov') and self.decode.isReg(op1):
                 self.lgr.debug('dataWatch loopAdHoc last chance mov or ldr %s' % next_instruct[1])
                 value = self.decode.getAddressFromOperand(self.cpu, self.mem_utils, op2, self.lgr)
@@ -4062,7 +4104,7 @@ class DataWatch():
                         reg_values[op1] = value
 
             recent_instructs.append(next_instruct[1])
-        #self.lgr.debug('dataWatch loopAdHoc exit move_cycles is %d' % move_cycles)
+        self.lgr.debug('dataWatch loopAdHoc exit move_cycles is %d' % move_cycles)
         return adhoc
 
     def gotAdHocDest(self, next_ip, next_instruct, op1, op2, addr, trans_size, dest_addr, start, length, byte_swap, our_reg, our_reg_list, recent_instructs, orig_ip, orig_cycle, move_cycles, word_size):
@@ -4124,11 +4166,15 @@ class DataWatch():
                 self.finish_check_move_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", 
                          self.finishCheckMoveHap, our_reg, break_num, 'dataWatch_loopAdHoc')
         return adhoc
-    def testCompare(self, mn, op1, op2, recent, ip):
-        # look at test/cmp instructions and return flgs.  TBD needs to be built out.
+
+    def testCompare(self, mn, op1, op2, recent, ip, reg_values, word_size):
+        # look at test/cmp instructions and return flags.  TBD needs to be built out.
         retval = None
         self.lgr.debug('dataWatch testCompare ip: 0x%x mn %s, op1 %s op2 %s' % (ip, mn, op1, op2))
-        if mn == 'test' and op1 == op2:
+        if mn == 'cmp' and self.cpu.architecture.startswith('x86'):
+            width = word_size*8
+            retval = emx86.getCmpFlags(op1, op2, width, self.cpu, self.mem_utils, self.decode, reg_values, self.lgr)
+        elif mn == 'test' and op1 == op2:
             self.lgr.debug('dataWatch testCompare is test self')
             offset = self.checkNoTaint(op1, recent)
             if offset is not None:
@@ -4181,12 +4227,19 @@ class DataWatch():
         next_ip = ip + instruct[0]
         next_instruct = self.top.disassembleAddress(self.cpu, next_ip)
         mn = self.decode.getMn(next_instruct[1])
-        #self.lgr.debug('dataWatch getNextInstruct next_ip 0x%x next_instruc %s' % (next_ip, next_instruct[1]))
+        self.lgr.debug('dataWatch getNextInstruct next_ip 0x%x next_instruc %s' % (next_ip, next_instruct[1]))
         jump_cycles = 1
         while next_instruct[1].startswith('j') or mn == 'b':
             jump_cycles =  jump_cycles+1
             # TBD move branch tests into single routine that returns next_ip and next_instruct
-            #self.lgr.debug('dataWatch getNextInstruct ip 0x%x instruc %s jump_cycles %d' % (next_ip, next_instruct[1], jump_cycles))
+            self.lgr.debug('dataWatch getNextInstruct ip 0x%x instruc %s jump_cycles %d' % (next_ip, next_instruct[1], jump_cycles))
+            if self.cpu.architecture.startswith('x86') and next_instruct[1].startswith('j') and flags is not None:
+                next_ip = emx86.getNextEIP(flags, next_instruct[1], next_instruct[0], next_ip)
+                if next_ip is not None:
+                    next_instruct = self.top.disassembleAddress(self.cpu, next_ip)
+                    mn = self.decode.getMn(next_instruct[1])
+                    self.lgr.debug('dataWatch getNextInstruct emx86 found jmp next_ip next_ip: 0x%x instruct %s' % (next_ip, next_instruct[1]))
+                    break
             if next_instruct[1].startswith('jmp') or mn == 'b':
                 parts = next_instruct[1].split()
                 if len(parts) == 2:
@@ -4202,7 +4255,7 @@ class DataWatch():
                  
             elif (decode.isBranch(self.cpu, next_instruct[1]) and not our_reg.startswith('xmm')) or next_instruct[1].startswith('ret'):
                 ''' Normally bail on branch, but catch xmm mem copies that have a lot of processing. TBD this is broken since we can't follow branches properly'''
-                #self.lgr.debug('dataWatch getNextInstruct is branch %s flags %s' % (next_instruct[1], str(flags)))
+                self.lgr.debug('dataWatch getNextInstruct is branch %s flags %s' % (next_instruct[1], str(flags)))
                 if flags is not None:
                     if mn in ['jnz', 'jne']:
                         self.lgr.debug('dataWatch getNextInstruct is jnz flags %s' % str(flags))
@@ -4263,10 +4316,10 @@ class DataWatch():
                     break
             else:
                 break
-        #if next_ip is not None:
-        #    self.lgr.debug('dataWatch getNextInstruct return next_ip 0x%x next_instruct %s ' % (next_ip, next_instruct[1]))
-        #else:
-        #    self.lgr.debug('dataWatch getNextInstruct return None')
+        if next_ip is not None:
+            self.lgr.debug('dataWatch getNextInstruct return next_ip 0x%x next_instruct %s ' % (next_ip, next_instruct[1]))
+        else:
+            self.lgr.debug('dataWatch getNextInstruct return None')
         return next_ip, next_instruct, mn, jump_cycles
 
     def checkPushedData(self, track_sp, our_reg_list, next_instruct, orig_ip, addr, trans_size, start, length, recent_instructs, word_size):
@@ -4278,13 +4331,15 @@ class DataWatch():
         
         #self.lgr.debug('dataWatch checkPushedData is push (or similar), see if the call is to a data transform.  next_next_ip is 0x%x' % (next_next_ip))
         adhoc = self.checkNTOHL(next_next_ip, addr, trans_size, start, length, recent_instructs=recent_instructs)
+        instruct = self.top.disassembleAddress(self.cpu, next_next_ip)
+        if not adhoc:
+            adhoc = self.checkPushedMsc(next_next_ip, addr)
         if not adhoc:
             adhoc = self.checkPushedTest(next_next_ip, addr, trans_size, start, length, recent_instructs=recent_instructs)
         if not adhoc:
             self.lgr.debug('dataWatch checkPushedData, not a NTOHL into memory')
             # TBD tweak this for ARM fu '''
             # If call to ntohl-like function (but result not stored to memory per above, don't record push '''
-            instruct = self.top.disassembleAddress(self.cpu, next_next_ip)
         
             self.lgr.debug('dataWatch checkPushedData see if next is a data xform')
             fun = self.isDataTransformCall(instruct, next_next_ip, recent_instructs=recent_instructs)
@@ -6526,8 +6581,8 @@ class DataWatch():
             SIM_run_command('enable-vmp') 
         cycle_dif = self.cycles_was - self.cpu.cycles
         #self.lgr.debug('hit CallStopHap will delete hap %d break %d cycle_dif 0x%x' % (self.call_hap, self.call_break, cycle_dif))
-        if called_from_reverse_mgr is None:
-            self.top.RES_delete_stop_hap(self.call_stop_hap)
+        #if called_from_reverse_mgr is None:
+        #    self.top.RES_delete_stop_hap(self.call_stop_hap)
         #self.rmCallHap()
         if self.call_break is not None:
             self.reverse_mgr.SIM_delete_breakpoint(self.call_break)
@@ -6572,17 +6627,25 @@ class DataWatch():
             self.lgr.debug('dataWatch memcpyCheck src not in ranges 0x%x' % self.mem_something.scr)
         if not got_it:
             pass
-            self.lgr.debug('dataWatch memcpyCheck not a memcpy signature, complete the ad-hoc copy ''')
+            self.lgr.debug('dataWatch memcpyCheck not a memcpy signature, complete the ad-hoc copy')
+            dest = None
+            ad_hoc = False
+            if len(self.last_ad_hoc) > 0:
+                dest = self.last_ad_hoc[-1]
+                ad_hoc = True
+            else:
+                self.lgr.debug('dataWatch memcpyCheck thought we were finishing an ad-hoc copy, but not seeing such')
             wm = self.watchMarks.dataRead(self.move_stuff.addr, self.move_stuff.start, self.move_stuff.length, 
-                     self.move_stuff.trans_size, ad_hoc=True, dest=self.last_ad_hoc[-1])
+                     self.move_stuff.trans_size, ad_hoc=ad_hoc, dest=dest)
             ''' recorded in mem_something as part of obscure memcpy check '''
-            dest_addr = self.mem_something.dest
-            self.setRange(dest_addr, self.move_stuff.trans_size, watch_mark=wm)
-            #self.lgr.debug('dataWatch memcpyCheck is ad hoc addr 0x%x  adhoc %r, dest 0x%x' % (self.move_stuff.addr, adhoc, dest_addr))
-            self.setBreakRange()
-            self.move_cycle = self.cpu.cycles
-            self.move_cycle_max = self.cpu.cycles+1
-            self.lgr.debug('move_cycle_max now 0x%x' % self.move_cycle_max)
+            if ad_hoc:
+                dest_addr = self.mem_something.dest
+                self.setRange(dest_addr, self.move_stuff.trans_size, watch_mark=wm)
+                #self.lgr.debug('dataWatch memcpyCheck is ad hoc addr 0x%x  adhoc %r, dest 0x%x' % (self.move_stuff.addr, adhoc, dest_addr))
+                self.setBreakRange()
+                self.move_cycle = self.cpu.cycles
+                self.move_cycle_max = self.cpu.cycles+1
+                self.lgr.debug('move_cycle_max now 0x%x' % self.move_cycle_max)
 
     def stopForMemcpyCheck(self, dumb):
         if self.finish_check_move_hap is None:
@@ -6590,9 +6653,10 @@ class DataWatch():
             return
         self.context_manager.genDeleteHap(self.finish_check_move_hap, immediate=True)
         self.finish_check_move_hap = None
-        self.stop_hap = self.top.RES_add_stop_callback(self.memstuffStopHap, self.memcpyCheck)
-        self.lgr.debug('stopForMemcpyCheck, is big move, look for memcpy')
-        SIM_break_simulation('stopForMemcpyCheck')
+        self.top.stopAndGoAlone(self.memstuffStopHap, self.memcpyCheck)
+        #self.stop_hap = self.top.RES_add_stop_callback(self.memstuffStopHap, self.memcpyCheck)
+        #self.lgr.debug('stopForMemcpyCheck, is big move, look for memcpy')
+        #SIM_break_simulation('stopForMemcpyCheck')
 
     def setUserIterators(self, iterators):
         self.fun_mgr.setUserIterators(iterators)
