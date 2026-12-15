@@ -1071,7 +1071,7 @@ class WatchMarks():
         else:
             return None
 
-    def rmLast(self, count):
+    def rmLast(self, count=1):
         self.lgr.debug('watchMarks rmLast %d' % count)
         for i in range(count):
             self.mark_list.pop() 
