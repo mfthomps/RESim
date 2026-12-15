@@ -150,6 +150,8 @@ import cycleCallback
 import watchMalloc
 import record32BitEnter
 import auxVector
+import backtrackMarks
+import reverseToData
 
 #import fsMgr
 import json
@@ -178,7 +180,7 @@ class GenMonitor():
     ''' Top level RESim class.  Look here for all command line functions. '''
     SIMICS_BUG=False
     PAGE_SIZE = 4096
-    def __init__(self, comp_dict, link_dict, cfg_file, conf=None, arg=None, int_t=None, output_modes=None):
+    def __init__(self, comp_dict, link_dict, ini_file, conf=None, arg=None, int_t=None, output_modes=None):
         self.comp_dict = comp_dict
         self.link_dict = link_dict
         # The param structure is shared by many modules.  It may be altered by the memUtils to account for ASLR
@@ -315,7 +317,7 @@ class GenMonitor():
 
         self.replayInstance = None
     
-        self.cfg_file = cfg_file
+        self.ini_file = ini_file
 
         self.did_debug = False
 
@@ -840,7 +842,7 @@ class GenMonitor():
                 force_new=True
             self.reverse_mgr[cell_name] = reverseMgr.ReverseMgr(self.conf, cpu, self.arg, self.int_t, self.output_modes, self.lgr, top=self, span=span, force_new=force_new)
             self.rev_to_call[cell_name] = reverseToCall.reverseToCall(self, cell_name, self.param[cell_name], self.task_utils[cell_name], self.mem_utils[cell_name],
-                 self.PAGE_SIZE, self.context_manager[cell_name], 'revToCall', self.is_monitor_running, None, self.log_dir, self.run_from_snap, self.record_entry[cell_name], self.reverse_mgr[cell_name])
+                 self.PAGE_SIZE, self.context_manager[cell_name], self.exit_watch[cell_name], 'revToCall', self.is_monitor_running, None, self.log_dir, self.run_from_snap, self.record_entry[cell_name], self.reverse_mgr[cell_name])
             self.pfamily[cell_name] = pFamily.Pfamily(self, cell, self.param[cell_name], cpu, self.mem_utils[cell_name], self.task_utils[cell_name], self.lgr)
             self.traceOpen[cell_name] = traceOpen.TraceOpen(self.param[cell_name], self.mem_utils[cell_name], self.task_utils[cell_name], cpu, cell, self.lgr)
             #self.traceProcs[cell_name] = traceProcs.TraceProcs(cell_name, self.lgr, self.proc_list[cell_name], self.run_from_snap)
@@ -1548,7 +1550,7 @@ class GenMonitor():
                     self.lgr.debug('genMonitor debug call doDebugCmd')
                     self.doDebugCmd()
                 if self.bookmarks is None and self.afl_instance is None:
-                    self.bookmarks = bookmarkMgr.bookmarkMgr(self, self.context_manager[self.target], self.lgr)
+                    self.bookmarks = bookmarkMgr.bookmarkMgr(self, self.context_manager[self.target], self.exit_watch[self.target], self.lgr)
                     self.bookmarks.setOrigin(cpu)
                     self.debugger_target = self.target
             self.did_debug=True
@@ -1638,7 +1640,7 @@ class GenMonitor():
                     elif load_info is not None:
                         self.lgr.error('debug, text segment missing load address for %s.  Perhaps program was running before being debugged?' % self.full_path)
 
-                    else:
+                    elif not self.isWindows():
                         self.lgr.debug('debug, load info for %s was None, see if this is python' % prog_name)
                         python_path = resimUtils.getPyPath(self.full_path)
                         if python_path is not None and os.path.basename(python_path) == 'python':
@@ -1661,6 +1663,8 @@ class GenMonitor():
                             
                         else:
                             self.lgr.error('debug, text segment None for %s' % self.full_path)
+                    else:
+                        self.lgr.debug('debug is Windows with no text segment info?')
                     if self.fun_mgr is not None:
                         self.soMap[self.target].setFunMgr(self.fun_mgr, tid)
                         if self.bookmarks is not None:
@@ -2144,7 +2148,7 @@ class GenMonitor():
             self.lgr.debug('genMonitor debugTidList call doDebugCmd with tid_list[0] of %s' % tid_list[0])
             self.doDebugCmd(tid_list[0])
         if self.bookmarks is None:
-            self.bookmarks = bookmarkMgr.bookmarkMgr(self, self.context_manager[self.target], self.lgr)
+            self.bookmarks = bookmarkMgr.bookmarkMgr(self, self.context_manager[self.target], self.exit_watch[self.target], self.lgr)
             self.debugger_target = self.target
         #self.setDebugBookmark('origin', cpu)
         self.bookmarks.setOrigin(cpu)
@@ -2728,7 +2732,7 @@ class GenMonitor():
             if True:
                 if self.find_kernel_write is None:
                     self.find_kernel_write = findKernelWrite.findKernelWrite(self, cpu, cell, addr, self.task_utils[self.target], self.mem_utils[self.target],
-                        self.context_manager[self.target], self.param[self.target], self.bookmarks, self.dataWatch[self.target], self.reverse_mgr[self.target], 
+                        self.context_manager[self.target], self.exit_watch[self.target], self.param[self.target], self.bookmarks, self.dataWatch[self.target], self.reverse_mgr[self.target], 
                         self.lgr, rev_to_call=rev_to_call, 
                         num_bytes=num_bytes, satisfy_value=satisfy_value, kernel=kernel, prev_buffer=prev_buffer, track=track)
                 else:
@@ -3352,7 +3356,7 @@ class GenMonitor():
             self.lgr.debug('genMonitor allowReverse tid from getDebugTid is %s' % tid)
             self.recordEntry()
         if self.bookmarks is None:
-            self.bookmarks = bookmarkMgr.bookmarkMgr(self, self.context_manager[self.target], self.lgr)
+            self.bookmarks = bookmarkMgr.bookmarkMgr(self, self.context_manager[self.target], self.exit_watch[self.target], self.lgr)
             self.bookmarks.setOrigin(cpu)
         self.lgr.debug('genMonitor allowReverse done')
         print('Reverse execution enabled.')
@@ -4595,6 +4599,7 @@ class GenMonitor():
         cmd = 'write-configuration %s' % name 
         SIM_run_command(cmd)
         self.lgr.debug('writeConfig %s' % cmd)
+        shutil.copy2(self.ini_file, name)
         for cell_name in self.cell_config.cell_context:
             if cell_name in self.netInfo:
                 ''' netInfo stands in for all cell_name-based dictionaries ''' 
@@ -4920,8 +4925,9 @@ class GenMonitor():
         print('Track IO has stopped at a backstop or max marks.  Use continue if you expect more data, or goToDataWatch to begin analysis at a watch mark.')
 
     def trackIO(self, fd, origin_reset=False, callback=None, run_fun=None, max_marks=None, count=1, 
-                quiet=False, mark_logs=False, kbuf=False, call_list=None, run=True, commence=None, 
-                offset=None, length=None, commence_offset=0, track_calls=False, backstop_cycles=None, no_reset=None, track_malloc=False, force_logical=False):
+                quiet=False, mark_logs=False, kbuf=False, file_size=None, call_list=None, run=True, commence=None, 
+                offset=None, length=None, commence_offset=0, track_calls=False, backstop_cycles=None, no_reset=None, 
+                track_malloc=False, force_logical=False):
         if fd == -1:
             ida_msg = self.getIdaMessage()
             fd_string = resimUtils.getTokenValue(ida_msg, 'new_fd:')
@@ -4981,7 +4987,7 @@ class GenMonitor():
         self.lgr.debug('trackIO stopped track and cleared watches current context %s' % str(cpu.current_context))
         if kbuf:
             self.kbuffer[self.target] = kbuffer.Kbuffer(self, cpu, self.context_manager[self.target], self.mem_utils[self.target], 
-                self.dataWatch[self.target], self.lgr)
+                self.dataWatch[self.target], file_size, self.lgr)
             self.lgr.debug('trackIO using kbuffer')
 
         self.dataWatch[self.target].trackIO(fd, done_callback, self.compat32(), max_marks, quiet=quiet, 
@@ -5726,6 +5732,7 @@ class GenMonitor():
         print('context for cell %s is  %s' % (self.target, str(cpu.current_context)))
 
     def traceMalloc(self, comm=None):
+        # TBD some other target?
         self.lgr.debug('genMonitor traceMalloc')
         cpu = self.cell_config.cpuFromCell(self.target)
         cell = self.cell_config.cell_context[self.target]
@@ -5909,7 +5916,7 @@ class GenMonitor():
             self.disable_reverse = True
         play = playAFL.PlayAFL(self, this_cpu, cell_name, self.back_stop[target_cell], no_cover,
               self.mem_utils[self.target], dfile, self.run_from_snap, self.context_manager[target_cell], self.exit_watch[target_cell],
-              self.cfg_file, self.lgr, packet_count=n, stop_on_read=sor, linear=linear, create_dead_zone=dead, afl_mode=afl_mode, 
+              self.ini_file, self.lgr, packet_count=n, stop_on_read=sor, linear=linear, create_dead_zone=dead, afl_mode=afl_mode, 
               crashes=crashes, parallel=parallel, only_thread=only_thread, target_cell=target_cell, target_proc=target_proc, 
               repeat=repeat, fname=fname, targetFD=targetFD, count=count, trace_all=trace_all, no_page_faults=no_page_faults,
               show_new_hits=show_new_hits, diag_hits=diag_hits, search_list=search_list, commence_params=commence_params, watch_rop=watch_rop, 
@@ -6446,7 +6453,7 @@ class GenMonitor():
         SIM_run_alone(SIM_run_command, cmd)
         self.lgr.debug('stepN ran command %s' % cmd)
 
-    def getProgName(self, tid, target=None):
+    def getProgName(self, tid, target=None, quiet=False):
         if target is None:
             target = self.target
         if tid is None:
@@ -6467,7 +6474,10 @@ class GenMonitor():
             if prog_name is None:
                 comm = self.task_utils[target].getCommFromTid(tid) 
                 if comm is None:
-                    self.lgr.error('genMonitor getProgName tid:%s on target %s got None' % (tid, target))
+                    if not quiet:
+                        self.lgr.error('genMonitor getProgName tid:%s on target %s got None' % (tid, target))
+                    else:
+                        self.lgr.debug('genMonitor getProgName tid:%s on target %s got None' % (tid, target))
                 else: 
                     prog_name = self.task_utils[target].getProgNameFromComm(comm) 
                     if prog_name is None:
@@ -6687,7 +6697,7 @@ class GenMonitor():
         if fun_name is not None:
             entry = self.fun_mgr.getFunEntry(fun_name)
             print('Function for address 0x%x is %s' % (addr, fun_name))
-            print('Function for address 0x%x is %s, entry 0x%x file %s' % (addr, fun_name, entry, so))
+            print('Function for address 0x%x is %s, lib function entry 0x%x file %s' % (addr, fun_name, entry, so))
         elif self.isVxDKM():
             fun_name = self.task_utils[self.target].getGlobalSym(addr)
             print('Function for address 0x%x is VxWorks symbol %s' % (addr, fun_name))
@@ -6882,7 +6892,9 @@ class GenMonitor():
     def isReverseExecutionEnabled(self):
         return self.reverse_mgr[self.target].reverseEnabled()
 
-    def traceWindows(self, track_threads=True):
+    #def traceWindows(self, track_threads=True):
+    # TBD why track_threads separate?
+    def traceWindows(self):
         if self.target in self.trace_all:
             print('Already tracing windows')
             return
@@ -6891,8 +6903,8 @@ class GenMonitor():
         if tid is None:
             self.checkOnlyIgnore()
         self.trace_all[self.target]=self.winMonitor[self.target].traceWindows()
-        if track_threads:
-            self.trackThreads()
+        #if track_threads:
+        #    self.trackThreads()
         self.lgr.debug('traceWindows set trace_all[%s] to %s' % (self.target, str(self.trace_all[self.target])))
 
     ''' Hack to catch erzat syscall from application with 9999 as syscall number for purpose of locating program text section load address'''
@@ -7120,7 +7132,10 @@ class GenMonitor():
             self.goAddr(addr)
 
     def showFunEntries(self, fun_name):
-        self.fun_mgr.showFunAddrs(fun_name)
+        if self.fun_mgr is not None:
+            self.fun_mgr.showFunAddrs(fun_name)
+        else:
+            print('No functions defined, debugging?')
 
     def getFunEntry(self, fun_name, orig=False):
         ''' get the loaded entry address of a given function name, with preference to the largest function '''
@@ -7642,6 +7657,41 @@ class GenMonitor():
 
     def disableAll(self):
         self.context_manager[self.target].disableAll()
+
+    def wmOffset(self, addr):
+        ''' Looking backwards from the current cycle, find where the content of the given address originated
+            by looking at watchmark copies and the original read/recv calls. '''
+        #watch_marks = self.dataWatch[self.target].getWatchMarks()
+        watch_marks = self.dataWatch[self.target].getAllJson()
+        cpu = self.cell_config.cpuFromCell(self.target)
+        cycle = cpu.cycles
+        file_off = backtrackMarks.findFileOffset(watch_marks, addr, cycle)
+        print('File offset 0x%x' % file_off)
+
+    def getTraceMgr(self, target=None):
+        if target is None:
+            target = self.target
+        if target in self.traceMgr:
+            return self.traceMgr[target]
+        else:
+            return None
+
+    def reverseToData(self, value, limit=1000):
+        ''' Steps backwards one instruction at a time looking for a load of a given data value '''
+        cpu = self.cell_config.cpuFromCell(self.target)
+        rev_to_data = reverseToData.ReverseToData(self, cpu, self.mem_utils[self.target], value, self.lgr, limit=limit)
+        address = rev_to_data.getAddr()
+        if address is not None:
+            print('Found 0x%x at address 0x%x.  Cycle 0x%x' % (address, cpu.cycles))
+        else:
+            print('Did not find value 0x%x after %d steps back.' % (value, limit))
+
+    def getWinCWD(self):
+        ''' TBD not done, get a process current working directory so we can track relative opens '''
+        cpu = self.cell_config.cpuFromCell(self.target)
+        eproc = self.task_utils[self.target].getCurProcRec()
+        os_type = self.osType()
+        winProg.getCurrentDirectory(cpu, self.mem_utils[self.target], eproc, os_type, self.lgr)
 
 if __name__=="__main__":        
     print('instantiate the GenMonitor') 
