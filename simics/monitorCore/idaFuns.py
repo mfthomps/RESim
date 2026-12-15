@@ -12,11 +12,13 @@ def rmPrefix(fun):
     return fun
 
 class FileAddrs():
-    def __init__(self, fname):
+    ''' per library struct, largely for optimization '''
+    def __init__(self, fname, word_size):
         self.fname = fname
         self.start = None
         self.end = None
         self.fun_list = []
+        self.word_size = word_size
 
 class IDAFuns():
 
@@ -31,6 +33,7 @@ class IDAFuns():
         self.mangle = {}
         self.unwind = {}
         self.fun_cache = None
+        # functions within a library, keyed by lib path
         self.fname_addrs = {}
         self.recent_fname_addrs = []
         # optimization
@@ -57,7 +60,7 @@ class IDAFuns():
                 pass
         if os.path.isfile(path):
             filename = os.path.basename(path[:-5])
-            this_file_addrs = FileAddrs(filename)
+            this_file_addrs = FileAddrs(filename, None)
             with open(path) as fh:
                 jfuns = json.load(fh)
                 self.lgr.debug('idaFuns read funs from %s, offset is 0x%x' % (path, offset))
@@ -121,8 +124,8 @@ class IDAFuns():
                 fun_path = actual+'.funs'
         return fun_path
             
-    def add(self, path, offset):
-        self.lgr.debug('idaFuns add path %s offset 0x%x' % (path, offset))
+    def add(self, path, offset, word_size=None):
+        self.lgr.debug('idaFuns add path %s offset 0x%x word_size %s' % (path, offset, word_size))
         if path is None or path in self.did_paths or path[:-5] in self.did_paths:
             return
         else:
@@ -146,9 +149,9 @@ class IDAFuns():
         if os.path.isfile(funfile):
             with open(funfile) as fh:
                 fname = os.path.basename(funfile)[:-5]
-                this_file_addrs = FileAddrs(fname)
+                this_file_addrs = FileAddrs(fname, word_size)
                 self.have_funs_for.append(fname)
-                self.lgr.debug('IDAFuns add for path %s offset 0x%x fname %s' % (path, offset, fname))
+                self.lgr.debug('IDAFuns add for path %s offset 0x%x fname %s word_size %s' % (path, offset, fname, word_size))
                 newfuns = json.load(fh) 
                 tmp_list = list(newfuns.keys())
                 for f in sorted(tmp_list):
@@ -384,14 +387,31 @@ class IDAFuns():
                     size = self.funs[fun]['end'] - self.funs[fun]['start'] 
                     print('fun entry 0x%x size %d' % (fun, size))
 
-    def getFunEntry(self, fun_name):
+    def getAllFunEntries(self, fun_name):
+        retval = []
+        for fun in self.funs:
+            if self.funs[fun]['name'] == fun_name:
+                retval.append(fun)
+        return retval
+
+    def getFunEntry(self, fun_name, word_size=None):
         ''' get the loaded address of the entry of a given function name, with preference to the largest function '''
         if fun_name is None:
             return None
+        self.lgr.debug('idaFuns getFunEntry %s word_size %s' % (fun_name, word_size))
         big = 0
         retval = None
         got_match = False
         for fun in self.funs:
+            group = None
+            if word_size is not None:
+                group = self.getFnameAddrs(fun)
+                if group is not None:
+                    if group.word_size is not None and group.word_size != word_size:
+                        self.lgr.debug('idaFuns getFunEntry ignore fun 0x%x, wrong word size wanted %d has %d' % (fun, word_size, group.word_size))
+                        continue
+                else:
+                    self.lgr.debug('idaFuns getFunEntry no group found for fun 0x%x' % fun)
             if fun_name.startswith(self.funs[fun]['name']):
                 matches = fun_name == self.funs[fun]['name']
                 if not matches and got_match:
@@ -400,18 +420,24 @@ class IDAFuns():
                 if matches and not got_match: 
                     force_match = True
                     got_match = True
-                #print('getFunEntry got startswith match %s' % self.funs[fun]['name'])
+                self.lgr.debug('\tgetFunEntry got startswith match %s' % self.funs[fun]['name'])
                 #print('getFunEntry got match')
                 if 'ranges' in self.funs[fun]:
                     size = self.funs[fun]['ranges'][0]['end'] - self.funs[fun]['ranges'][0]['start']
+                    if fun_name == 'malloc':
+                        self.lgr.debug('\t wtf size 0x%X start 0x%x' % (size, self.funs[fun]['ranges'][0]['start']))
                     if size > big or force_match:
                         big = size
                         retval = self.funs[fun]['ranges'][0]['start']
+                        self.lgr.debug('\tgetFunEntry retval from ranges now 0x%x' % (retval))
+                        if group is not None:
+                            self.lgr.debug('\tgetFunEntry group was %s word_size %s' % (group.fname, group.word_size))
                 else:
                     size = self.funs[fun]['end'] - self.funs[fun]['start'] 
                     if size > big or force_match:
                         big = size
                         retval = self.funs[fun]['start']
+                        self.lgr.debug('\tgetFunEntry retval now 0x%x' % retval)
         return retval
  
     def getFunLoaded(self, fun_addr):
@@ -488,9 +514,11 @@ class IDAFuns():
         return retval
 
     def getFnameAddrs(self, addr):
+        ''' Given an address, find the group structure for lib that contains the address '''
         if addr == self.last_fail_addr:
             return None
         if self.max_group_addr is not None and addr > self.max_group_addr:
+            #self.lgr.debug('idaFuns getFnameAddrs 0x%x greater than max_group 0x%x' % (addr, max_group_addr))
             return None
         retval = None
         for fname in self.fname_addrs:
@@ -499,7 +527,7 @@ class IDAFuns():
                 return None
             #self.lgr.debug('idaFuns getFnameAddrs 0x%x try fname %s with start 0x%x end 0x%x' % (addr, fname, self.fname_addrs[fname].start, self.fname_addrs[fname].end))
             if addr >= self.fname_addrs[fname].start and addr <= self.fname_addrs[fname].end:
-                #self.lgr.debug('idaFuns getFnameAddrs 0x%x got fname %s with start 0x%x end 0x%x' % (addr, fname, self.fname_addrs[fname].start, self.fname_addrs[fname].end))
+                self.lgr.debug('idaFuns getFnameAddrs 0x%x got fname %s with start 0x%x end 0x%x' % (addr, fname, self.fname_addrs[fname].start, self.fname_addrs[fname].end))
                 retval = self.fname_addrs[fname]
                 break
         if retval is None:
