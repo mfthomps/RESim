@@ -73,6 +73,13 @@ class DLLInfo():
             retval = '%s pid:%s addr: ??? size ???' % (self.fname, self.pid)
         return retval
 
+def wordSizeFromMachine(machine):
+   retval = None
+   if 'I386' in machine:
+       retval = 4
+   elif 'AMD64' in machine:
+       retval = 8
+   return retval
 
 class WinDLLMap():
     def __init__(self, top, cpu, cell_name, mem_utils, task_utils, context_manager, run_from_snap, lgr):
@@ -207,7 +214,7 @@ class WinDLLMap():
 
     def addFile(self, fname, fd, tid):
         if fname.endswith('.nls'):
-            return
+            return None
         pid = self.pidFromTID(tid)
         self.lgr.debug('winDLL addFile tid:%s fd:0x%x fname: %s' % (tid, fd, fname))
         if pid not in self.open_files:
@@ -222,6 +229,7 @@ class WinDLLMap():
         dll_info.image_base = win_prog_info.image_base
         dll_info.text_offset = win_prog_info.text_offset
         dll_info.machine = win_prog_info.machine
+        dll_info.local_path = full_path
         if dll_info.image_base is not None:
             self.lgr.debug('winDLL addFile tid:%s image_base 0x%x fname: %s' % (tid, dll_info.image_base, fname))
         else:
@@ -233,6 +241,8 @@ class WinDLLMap():
             self.lgr.debug('winDLL addFile tid:%s text_offset None for fname: %s' % (tid, fname))
 
         self.open_files[pid][fd] = dll_info
+        self.lgr.debug('winDLL addFile open_files for pid: %s fd 0x%x now has dll_info with local %s' % (pid, fd, dll_info.local_path))
+        return dll_info
 
     def addText(self, fname, tid, addr, size, machine, image_base, text_offset, full_path):
         pid = self.pidFromTID(tid)
@@ -254,11 +264,14 @@ class WinDLLMap():
         pid = self.pidFromTID(tid)
         if pid in self.open_files:
             if fd in self.open_files[pid]:
+                self.lgr.debug('winDLL createSection pid:%s fd:0x%x call addSectionHandle, handle 0x%x' % (pid, fd, section_handle))
                 self.open_files[pid][fd].addSectionHandle(section_handle) 
                 if pid not in self.sections:
                     self.sections[pid] = {}
-                self.sections[pid][section_handle] = self.open_files[pid][fd]
-                self.lgr.debug('winDLL createSection pid:%s (%s) section handle 0x%x fname %s' % (pid, comm, section_handle, self.open_files[pid][fd].fname))
+                section_copy = DLLInfo.copy(self.open_files[pid][fd])
+                self.sections[pid][section_handle] = section_copy
+                self.lgr.debug('winDLL createSection pid:%s (%s) section handle 0x%x fname %s local %s' % (pid, comm, section_handle, self.open_files[pid][fd].fname,
+                          self.sections[pid][section_handle].local_path))
                 #del self.open_files[pid][fd]
                 
             else:                
@@ -278,7 +291,7 @@ class WinDLLMap():
         return retval
  
     def mapSection(self, tid, section_handle, load_addr, size):
-        # map a section into the section_map
+        ''' map a section into the section_map. Section handles are ephemeral, as are self.sections'''
         pid = self.pidFromTID(tid)
         self.lgr.debug('WinDLL mapSection tid:%s section_handle 0x%x' % (tid, section_handle))
         os_type = self.top.osType(target=self.cell_name)
@@ -286,7 +299,8 @@ class WinDLLMap():
             if section_handle in self.sections[pid]:
                 if self.isNew(self.sections[pid][section_handle], pid):
                     self.sections[pid][section_handle].addLoadAddress(load_addr, size)
-                    self.lgr.debug('WinDLL mapSection tid:%s did load address to 0x%x for %s' % (tid, load_addr, self.sections[pid][section_handle].fname))
+                    self.lgr.debug('WinDLL mapSection tid:%s pid: %s did load address to 0x%x for %s local %s' % (tid, pid, 
+                        load_addr, self.sections[pid][section_handle].fname, self.sections[pid][section_handle].local_path))
                     #self.findLoadAddr(pid, load_addr)
                     section_copy = DLLInfo.copy(self.sections[pid][section_handle])
                     if pid not in self.section_map:
@@ -298,6 +312,7 @@ class WinDLLMap():
                         self.lgr.debug('winDLL mapSection already have %s at new load addr 0x%x.  Old load addr 0x%x size 0x%x.  Remove old' % (already, load_addr, old.load_addr, old.size))
                         del self.section_map[pid][already]
                     self.section_map[pid][self.sections[pid][section_handle].fname] = section_copy
+                    del self.sections[pid][section_handle]
                     debugging_pid, dumb = self.context_manager.getDebugTid()
                     if debugging_pid is not None:
                         self.addSectionFunction(section_copy, section_copy.load_addr)
@@ -357,7 +372,7 @@ class WinDLLMap():
 
                     self.lgr.debug('WinDLLMap mapSection for pid %s, len for pid now %d' % (pid, len(self.section_map[pid])))
                     ''' See if we are looking for this SO, e.g., to disable tracing when in it '''
-                    dll_info = self.sections[pid][section_handle]
+                    dll_info = section_copy
                     self.checkSOWatch(dll_info)
                     if pid not in self.max_addr:
                         self.max_addr[pid] = None
@@ -479,10 +494,10 @@ class WinDLLMap():
                     retval = True 
         return retval           
 
-    def isLibc(self, address):
+    def isLibc(self, address, other_ok=False):
         retval = False
         so_file = self.getSOFile(address)
-        if so_file is not None and resimUtils.isClib(so_file):
+        if so_file is not None and resimUtils.isClib(so_file, other_ok=other_ok):
             retval = True
         return retval
 
@@ -758,31 +773,39 @@ class WinDLLMap():
             self.lgr.debug('winDLL MISSING fun_mgr *************************************')
             return
         self.lgr.debug('winDLL addSectionFunction section.fname %s local %s' % (section.fname, section.local_path))
-        fun_path = self.getAnalysisPath(section.fname)
+        if section.local_path is not None:
+            fun_path = self.getAnalysisPath(section.local_path)
+        else:
+            fun_path = self.getAnalysisPath(section.fname)
+        machine = None
         if fun_path is not None:
             self.lgr.debug('winDLL addSectionFunction set addr 0x%x for %s' % (locate, fun_path))
             if section.image_base is None:
                 full_path = self.top.getFullPath(fname=section.fname)
-                self.lgr.debug('winDLL addSectionFunction got %s from getFullPath' % full_path)
                 size, machine, image_base, text_offset = winProg.getSizeAndMachine(full_path, self.lgr)
+                self.lgr.debug('winDLL addSectionFunction got %s from getFullPath machine: %s from winProg' % (full_path, machine))
                 section.image_base = image_base
                 section.text_offset = text_offset
                 section.size = size
+                section.machine = machine
                 local_path = full_path[len(self.root_prefix):]
                 section.local_path = local_path
           
             else:
                 image_base = section.image_base
                 text_offset = section.text_offset
+                machine = section.machine
             if text_offset is not None:
                 delta = (locate - image_base) 
                 offset = delta + text_offset
-                self.lgr.debug('winDLL addSectionFunction xxx offset 0x%x locate: 0x%x text_offset 0x%x image_base 0x%x delta 0x%x fun_path: %s' % (offset, locate, text_offset, image_base, delta, fun_path))
+                self.lgr.debug('winDLL addSectionFunction xxx offset 0x%x locate: 0x%x text_offset 0x%x image_base 0x%x delta 0x%x fun_path: %s machine %s' % (offset, locate, text_offset, image_base, delta, fun_path, machine))
             else:
                 offset = 0
                 text_offset = 0
                 self.lgr.debug('winDLL addSectionFunction text_offset is None fun_path: %s' % (fun_path))
-            self.fun_mgr.add(fun_path, locate, offset=offset, text_offset=text_offset)
+            self.lgr.debug('winDLL addSectionFunction fname %s machine is %s' % (section.fname, machine))
+            word_size = wordSizeFromMachine(machine)
+            self.fun_mgr.add(fun_path, locate, offset=offset, text_offset=text_offset, word_size=word_size)
 
 
     def getSO(self, tid=None, quiet=False):
