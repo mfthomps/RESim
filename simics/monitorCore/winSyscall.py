@@ -101,7 +101,7 @@ def getAcceptFD(op_cmd, frame, word_size, mem_utils, cpu, os_type, lgr):
         else:
             handle_addr = pdata_addr+word_size
         new_fd = mem_utils.readWord32(cpu, handle_addr)
-        lgr.debug('winSyscall getAcceptFD %s pdata_addr 0x%x handle_addr 0x%x' % (op_cmd, pdata_addr, handle_addr))
+        lgr.debug('winSyscall getAcceptFD %s pdata_addr 0x%x handle_addr 0x%x new_fd 0x%x' % (op_cmd, pdata_addr, handle_addr, new_fd))
     return new_fd
 
 class WinSyscall():
@@ -1206,6 +1206,8 @@ class WinSyscall():
                     trace_msg = trace_msg+' failed to get fname_addr'
  
                 self.lgr.debug(trace_msg) 
+                #if exit_info.fname == 'ucrtbase.dll':
+                #    SIM_break_simulation('object attr 0x%x' % object_attr)
                 # Permissions
                 accesses = []
                 access_mask = frame['param2']
@@ -1213,7 +1215,6 @@ class WinSyscall():
                    if access_mask & flag:
                        accesses.append(name)
                 trace_msg = trace_msg + ' access: 0x%x (%s)' % (access_mask, ', '.join(accesses))
-
                 if callname == 'OpenFile':
                     share = []
                     value = frame['param5']
@@ -2235,7 +2236,9 @@ class WinSyscall():
             trace_msg = trace_msg+' '+to_string
 
         if op_cmd in ['ACCEPT', '12083_ACCEPT']:
-            exit_info.new_fd = getAcceptFD(op_cmd, frame, word_size, self.mem_utils, self.cpu, self.os_type, self.lgr)
+            # broken?  offset would always be 8?
+            ug_word_size = self.mem_utils.wordSize(self.cpu)
+            exit_info.new_fd = getAcceptFD(op_cmd, frame, ug_word_size, self.mem_utils, self.cpu, self.os_type, self.lgr)
             trace_msg = trace_msg + " Bind_Handle: 0x%x  Connect_Handle: 0x%x" % (exit_info.old_fd, exit_info.new_fd)
             self.lgr.debug(trace_msg)
             for call_param in self.call_params:
