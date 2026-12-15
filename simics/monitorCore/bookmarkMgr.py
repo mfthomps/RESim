@@ -48,9 +48,10 @@ class bookmarkMgr():
     kernel_marks = []
     __origin_bookmark = 'origin'
     __mark_msg = {}
-    def __init__(self, top, context_mgr, lgr):
+    def __init__(self, top, context_mgr, exit_watch, lgr):
         self.top = top
         self.context_mgr = context_mgr
+        self.exit_watch = exit_watch
         self.lgr = lgr
         self.track_num = 0
         self.fun_mgr = None
@@ -297,7 +298,7 @@ class bookmarkMgr():
         self.lgr.debug('goToDebugBookmark skip to debug bookmark: %s' % mark)
         sys.stderr = open('err.txt', 'w')
         dum, cpu = self.context_mgr.getDebugTid() 
-        self.context_mgr.clearExitBreaksAlone(None)
+        self.exit_watch.clearExitBreaksAlone(None)
         start_cycle = self.getCycle('_start+1')
         done = False
         if self.top.SIMICS_BUG:
@@ -346,7 +347,7 @@ class bookmarkMgr():
                 self.lgr.error('goToDebugBookmark failed skipToTest')
                 eip = self.top.getEIP(cpu)
 
-        self.context_mgr.setExitBreaks()
+        self.exit_watch.setExitBreaks()
         self.context_mgr.resetBackStop()
         self.top.gdbMailbox('0x%x' % eip)
         #self.lgr.debug('goToDebugBookmark set mbox to %x' % eip)
