@@ -235,7 +235,7 @@ class WinMonitor():
     def traceWindows(self):
         tf = 'logs/trace_windows.txt'
         self.traceMgr.open(tf, self.cpu)
-        call_list = ['CreateThread', 'ConnectPort', 'OpenFile', 'CreateFile', 'CreateSection', 'MapViewOfSection',
+        call_list = ['CreateThread', 'ConnectPort', 'OpenFile', 'CreateFile', 'OpenSection', 'CreateSection', 'MapViewOfSection',
                          'CreatePort', 'AcceptConnectPort', 'ListenPort', 'RequestPort', 'DeviceIoControlFile', 
                          'DuplicateObject', 'ReadFile', 'WriteFile', 'TerminateProcess', 'TerminateThread']
         if self.top.osType(self.cell_name)  == 'WINXP':
