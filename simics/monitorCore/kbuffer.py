@@ -28,6 +28,7 @@ import decodePPC32
 import decode
 import resimUtils
 import memUtils
+import reverseToData
 '''
 Track kernel buffers used with read/recv calls
 
@@ -35,7 +36,7 @@ Kernel buffer size is determined by looking for a fixed character (Z) following 
 of the first write to the application read buffer.
 '''
 class Kbuffer():
-    def __init__(self, top, cpu, context_manager, mem_utils, data_watch, lgr, commence=None, stop_when_done=False):
+    def __init__(self, top, cpu, context_manager, mem_utils, data_watch, file_size, lgr, commence=None, stop_when_done=False):
         self.context_manager = context_manager
         self.mem_utils = mem_utils
         self.data_watch = data_watch
@@ -61,6 +62,10 @@ class Kbuffer():
         self.write_cycle = None
         self.fd = None
         self.tid = None
+        # for reversing to get kernel internal buffer size
+        self.first_buf_cycle = None
+        self.first_read_len = None
+        self.file_size = file_size
 
     def read(self, addr, count, fd):
         ''' syscall got a read call. '''
@@ -234,6 +239,7 @@ class Kbuffer():
                 self.lgr.debug('Kbuffer updateBuffers adding kbuf of 0x%x, previous kbuf_len is %s' % (src, str(self.kbuf_len[-1])))
             else:
                 self.lgr.debug('Kbuffer updateBuffers adding kbuf of 0x%x, this is the first, so we have no length' % (src))
+                self.first_buf_cycle = self.cpu.cycles
             self.kbufs.append(src)
             print('adding kbuf 0x%x' % src)
             if len(self.kbuf_len) == 0 or (self.buf_remain is None or self.buf_remain > 100):
@@ -388,6 +394,8 @@ class Kbuffer():
             return
         self.buf_remain = self.buf_remain - length 
         self.lgr.debug('Kbuffer readReturn length %d, watching_addr was 0x%x, buf_remain now %d' % (length, self.watching_addr, self.buf_remain))
+        if self.first_read_len is None:
+            self.first_read_len = length
         if self.buf_remain <= 0:
             self.lgr.debug('Kbuffer got %d k buffers:' % len(self.kbufs))
             for addr in self.kbufs:
@@ -461,7 +469,10 @@ class Kbuffer():
                      SIM_continue(0) 
                      break
         if not gotit:
-            self.lgr.error('Kbuffer findWinBufAlone failed to find buffer')
+            if len(self.kbufs) == 0:
+                self.lgr.error('Kbuffer findWinBufAlone failed to find buffer')
+            else:
+                self.lgr.debug('Kbuffer findWinBufAlone failed to find buffer on this go, len of kbufs is %d' % len(self.kbufs))
           
     def rmAllHaps(self, immediate=False):
         self.lgr.debug('kbuffer rmAllHaps')
@@ -487,3 +498,24 @@ class Kbuffer():
 
     def getTID(self):
         return self.tid
+
+    def getFirstReadLength(self):
+        return self.first_read_len
+
+    def getKernelCountAddress(self):
+        if self.first_buf_cycle is None:
+            self.lgr.debug('kbuffer getKernelCountAddress has no first_buf_cycle, bail')
+            return None
+        if self.first_read_len is None:
+            self.lgr.debug('kbuffer getKernelCountAddress has no first_buf_cycle, bail')
+            return None
+        if self.file_size is None:
+            self.lgr.debug('kbuffer getKernelCountAddress has no file_size, bail')
+            return None
+        here = self.cpu.cycles
+        self.top.skipToCycle(self.first_buf_cycle, disable=True, cpu=self.cpu)
+        print('Will reverse to find where kernel keeps the amount of data in the network buffer, please wait...')
+        rev_to_data = reverseToData.ReverseToData(self.top, self.cpu, self.mem_utils, self.file_size, self.lgr)
+        address = rev_to_data.getAddr()
+        self.top.skipToCycle(here, disable=True, cpu=self.cpu)
+        return address
