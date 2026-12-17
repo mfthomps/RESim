@@ -1060,7 +1060,8 @@ class SOMap():
             for load_info in self.so_file_map[map_tid]:
                 prog = self.so_file_map[map_tid][load_info]
                 base = os.path.basename(prog)
-                if no_libc and ('libc' in base or 'libstdc' in base):
+                #if no_libc and ('libc' in base or 'libstdc' in base):
+                if no_libc and resimUtils.isClib(base):
                     continue
                 start = load_info.addr
                 length = load_info.size
@@ -1099,7 +1100,7 @@ class SOMap():
                 length = load_info.size
                 end = load_info.end
                 fname = self.so_file_map[map_tid][load_info]
-                if no_libc and 'libc.so' in fname:
+                if no_libc and resimUtils.isClib(fname):
                     self.lgr.debug('soMap revToKnow skip libc %s' % (fname))
                 elif skip is None or not (skip >= start and skip <= end):
                     proc_bp = self.reverse_mgr.SIM_breakpoint(cpu.current_context, Sim_Break_Linear, Sim_Access_Execute, start, length, 0)
@@ -1330,8 +1331,8 @@ class SOMap():
             self.lgr.debug('soMap setProgStart tid %s set prog_start 0x%x end 0x%x' % (tid, self.load_info[tid].text_start, self.load_info[tid].end))
 
     def getLoadInfo(self, tid=None):
-        # get load information for a tid program.
-        # TBD assumes not ASLR
+        ''' get load information for a tid program. '''
+        # TBD aslr?   modify to add tid to text_prog if not there (see winDLLMap)?
         load_info = None
         self.lgr.debug('getLoadInfo tid:%s' % tid)
         if tid is None:
