@@ -22,7 +22,7 @@ class FileAddrs():
 
 class IDAFuns():
 
-    def __init__(self, path, lgr, offset=0):
+    def __init__(self, path, lgr, offset=0, image_base=None):
         ''' self.funs primary dict key is the address of the function per initial IDA/ghidra analysis adjusted by the load address & offset '''
         self.funs = {}
         self.lgr = lgr
@@ -58,6 +58,20 @@ class IDAFuns():
             else:
                 #lgr.debug('no unwind file at %s' % upath)
                 pass
+            mpath = path[:-4]+'meta' 
+            if os.path.isfile(mpath):
+               with open(mpath) as fh:
+                   meta = json.load(fh)
+                   meta_image_base = meta['image_base']
+                   if image_base is not None:
+                       delta = image_base - meta_image_base
+                       offset = offset + delta
+                       self.lgr.debug('idaFuns meta_image_base 0x%x from header 0x%x delta 0x%x new offset 0x%x' % (meta_image_base, image_base, delta, offset))
+                   else:
+                       self.lgr.debug('idaFuns sees meta_image_base 0x%x but no image base passed in' % meta_image_base)
+            else:
+                self.lgr.debug('idaFuns no meta file at %s' % mpath)
+
         if os.path.isfile(path):
             filename = os.path.basename(path[:-5])
             this_file_addrs = FileAddrs(filename, None)
@@ -124,7 +138,7 @@ class IDAFuns():
                 fun_path = actual+'.funs'
         return fun_path
             
-    def add(self, path, offset, word_size=None):
+    def add(self, path, offset, image_base=None, word_size=None):
         self.lgr.debug('idaFuns add path %s offset 0x%x word_size %s' % (path, offset, word_size))
         if path is None or path in self.did_paths or path[:-5] in self.did_paths:
             return
@@ -145,6 +159,19 @@ class IDAFuns():
                self.lgr.debug('Loaded additional mangle from %s' % mpath)
         else:
             self.lgr.debug('idaFuns add no mangle file at %s' % mpath)
+        mpath = funfile[:-4]+'meta' 
+        if os.path.isfile(mpath):
+           with open(mpath) as fh:
+               meta = json.load(fh)
+               meta_image_base = meta['image_base']
+               if image_base is not None:
+                   delta = image_base - meta_image_base
+                   offset = offset + delta
+                   self.lgr.debug('idaFuns add meta_image_base 0x%x from header 0x%x delta 0x%x new offset 0x%x' % (meta_image_base, image_base, delta, offset))
+               else:
+                   self.lgr.debug('idaFuns add sees meta_image_base 0x%x but no image base passed in' % meta_image_base)
+        else:
+            self.lgr.debug('idaFuns add no meta file at %s' % mpath)
 
         if os.path.isfile(funfile):
             with open(funfile) as fh:
@@ -169,8 +196,8 @@ class IDAFuns():
                             frange['end'] = frange['end']+offset
                             self.funs[fun]['ranges'].append(frange)
                             if this_file_addrs.start is None:
-                                self.lgr.debug('idaFuns add is ranges fname %s first fun is 0x%x orig_start 0x%x offset 0x%x' % (fname, fun, orig_start, offset))
                                 this_file_addrs.start = frange['start']
+                                self.lgr.debug('idaFuns add is ranges fname %s first fun is 0x%x orig_start 0x%x fun_int 0x%x offset 0x%x new start 0x%x' % (fname, fun, orig_start, fun_int, offset, this_file_addrs.start))
                             this_file_addrs.end = frange['end']
                         
                     else:
@@ -199,8 +226,7 @@ class IDAFuns():
                     elif fun_name.startswith('_ZNK'):
                         self.lgr.debug('#################### %s not in mangle? ' % fun_name)
                    
-                    #self.lgr.debug('idaFun add %s was %s %x %x   now %x %x %x' % (newfuns[f]['name'], f, newfuns[f]['start'], newfuns[f]['end'], fun, self.funs[fun]['start'], self.funs[fun]['end']))
-
+                # end of for each function
                 if this_file_addrs.start is not None:
                     self.fname_addrs[fname] = this_file_addrs
                     if this_file_addrs.end > self.max_group_addr:
@@ -527,7 +553,8 @@ class IDAFuns():
                 return None
             #self.lgr.debug('idaFuns getFnameAddrs 0x%x try fname %s with start 0x%x end 0x%x' % (addr, fname, self.fname_addrs[fname].start, self.fname_addrs[fname].end))
             if addr >= self.fname_addrs[fname].start and addr <= self.fname_addrs[fname].end:
-                self.lgr.debug('idaFuns getFnameAddrs 0x%x got fname %s with start 0x%x end 0x%x' % (addr, fname, self.fname_addrs[fname].start, self.fname_addrs[fname].end))
+                if fname == 'msvcrt.dll':
+                    self.lgr.debug('idaFuns getFnameAddrs 0x%x got fname %s with start 0x%x end 0x%x' % (addr, fname, self.fname_addrs[fname].start, self.fname_addrs[fname].end))
                 retval = self.fname_addrs[fname]
                 break
         if retval is None:

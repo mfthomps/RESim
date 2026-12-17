@@ -117,7 +117,7 @@ class FunMgr():
                 retval = True
         return retval
  
-    def add(self, path, start, offset=0, text_offset=0, alias=None, word_size=None):
+    def add(self, path, start, offset=0, image_base=None, text_offset=0, alias=None, word_size=None):
         # overloaded used for program and so, linux and windows
         # linux only uses start
         comm = self.getComm()
@@ -128,7 +128,7 @@ class FunMgr():
             use_offset = start
             if offset != 0:
                 use_offset = offset - text_offset
-            self.ida_funs[comm].add(path, use_offset, word_size=word_size)
+            self.ida_funs[comm].add(path, use_offset, image_base=image_base, word_size=word_size)
             if offset is not None:
                 self.lgr.debug('funMgr add call setRelocate funs path %s offset 0x%x   start 0x%x ' % (path, use_offset, start))
             else:
@@ -253,7 +253,7 @@ class FunMgr():
             return False
 
 
-    def getIDAFuns(self, full_path, root_prefix, offset):
+    def getIDAFuns(self, full_path, root_prefix, offset, image_base=None):
         comm = self.getComm()
         # The offset value will be zero for executables that are not dynamically located.
         # It will be the load address for dynamically located binaries.
@@ -274,7 +274,7 @@ class FunMgr():
             self.user_iterators[comm] = userIterators.UserIterators(iterator_path, self.lgr, root_dir)
             
             if os.path.isfile(fun_path):
-                self.ida_funs[comm] = idaFuns.IDAFuns(fun_path, self.lgr, offset=offset)
+                self.ida_funs[comm] = idaFuns.IDAFuns(fun_path, self.lgr, offset=offset, image_base=image_base)
                 self.setRelocateFuns(analysis_path, offset=offset)
                 self.setArmBLR(analysis_path, offset=offset)
                 self.lgr.debug('getIDAFuns for comm %s using IDA function analysis from %s' % (comm, fun_path))

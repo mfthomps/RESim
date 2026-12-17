@@ -1616,11 +1616,11 @@ class GenMonitor():
                         if self.isWindows():
                             image_base = self.soMap[self.target].getImageBase(prog_name)
                             offset = load_info.addr - image_base
-                            self.fun_mgr.getIDAFuns(self.full_path, root_prefix, offset=offset)
+                            self.fun_mgr.getIDAFuns(self.full_path, root_prefix, offset, image_base=image_base)
                         elif self.isVxDKM():
                             module_info = self.soMap[self.target].getModuleInfo(prog_name)
                             offset = module_info.addr
-                            self.fun_mgr.getIDAFuns(self.full_path, root_prefix, offset=offset)
+                            self.fun_mgr.getIDAFuns(self.full_path, root_prefix, offset)
                         else:
                             if self.soMap[self.target].isDynamic(prog_name):
                                 #image_base = self.soMap[self.target].getImageBase(prog_name)
@@ -1631,7 +1631,7 @@ class GenMonitor():
                                 self.lgr.debug('debug is dynamic, use text offset 0x%x' % offset)
                             else:
                                 offset = 0
-                            self.fun_mgr.getIDAFuns(self.full_path, root_prefix, offset=offset)
+                            self.fun_mgr.getIDAFuns(self.full_path, root_prefix, offset)
                         ''' TBD alter stackTrace to use this and buid it out'''
                         #self.context_manager[self.target].recordText(elf_info.address, elf_info.address+elf_info.size)
                         self.lgr.debug('ropCop instance for %s' % self.target)
@@ -1658,7 +1658,7 @@ class GenMonitor():
                                 full_path = self.targetFS[self.target].getFull(libpython, self.lgr)
                                 self.lgr.debug('debug, python got full path %s' % full_path)
                                 self.lgr.debug('debug, python call getIDAFuns')
-                                self.fun_mgr.getIDAFuns(full_path, root_prefix, offset=load_offset)
+                                self.fun_mgr.getIDAFuns(full_path, root_prefix, load_offset)
                                 self.lgr.debug('debug, python back from getIDAFuns')
                             
                         else:
@@ -4927,7 +4927,11 @@ class GenMonitor():
     def trackIO(self, fd, origin_reset=False, callback=None, run_fun=None, max_marks=None, count=1, 
                 quiet=False, mark_logs=False, kbuf=False, file_size=None, call_list=None, run=True, commence=None, 
                 offset=None, length=None, commence_offset=0, track_calls=False, backstop_cycles=None, no_reset=None, 
-                track_malloc=False, force_logical=False):
+                malloc=False, track_malloc=False, force_logical=False):
+        '''
+            Use dataWatch to track references to data arriving on a given fd.
+            malloc causes traceMalloc to be use.  track_malloc causes dataWatch to track all malloc buffers. 
+        '''
         if fd == -1:
             ida_msg = self.getIdaMessage()
             fd_string = resimUtils.getTokenValue(ida_msg, 'new_fd:')
@@ -4993,8 +4997,10 @@ class GenMonitor():
         self.dataWatch[self.target].trackIO(fd, done_callback, self.compat32(), max_marks, quiet=quiet, 
               offset=offset, length=length, backstop_cycles=backstop_cycles, force_logical=force_logical)
         self.lgr.debug('trackIO back from dataWatch, now run to IO')
-        if track_malloc:
+        if malloc:
             self.traceMalloc()
+
+        if track_malloc:
             self.lgr.debug('tracIO track malloc')
             self.dataWatch[self.target].trackMalloc()
 
@@ -5259,8 +5265,8 @@ class GenMonitor():
             the instance is not defined until it is done.
             use no_reset True to stop the tracking if RESim would need to reset the origin.
             Use target if the program whose input processing is to be tracked differs from the snapshot, this may include an optional component name.  You must
-            inlcude a targetFD with target.
-            
+            include a targetFD with target.
+            malloc causes traceMalloc to be use.  track_malloc causes dataWatch to track all malloc buffers. 
         '''
         self.track_started = True
         self.lgr.debug('injectIO dfile: %s max_marks %s target: %s targetFD: %s' % (dfile, max_marks, target, targetFD))
@@ -7693,6 +7699,9 @@ class GenMonitor():
         os_type = self.osType()
         winProg.getCurrentDirectory(cpu, self.mem_utils[self.target], eproc, os_type, self.lgr)
 
+    def showRootPrefix(self):
+        root_prefix = self.comp_dict[self.target]['RESIM_ROOT_PREFIX']
+        print(root_prefix)
 if __name__=="__main__":        
     print('instantiate the GenMonitor') 
     cgc = GenMonitor()
