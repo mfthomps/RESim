@@ -220,6 +220,9 @@ class WinDLLMap():
         if pid not in self.open_files:
             self.open_files[pid] = {}
         full_path = self.top.getFullPath(fname=fname)
+        if full_path is None:
+            self.lgr.debug('winDLLMap addFile no path for fname %s' % fname)
+            return None
         os_type = self.top.osType(target=self.cell_name)
         win_prog_info = winProg.getWinProgInfo(self.cpu, self.mem_utils, None, full_path, os_type, self.lgr)
 
@@ -229,7 +232,7 @@ class WinDLLMap():
         dll_info.image_base = win_prog_info.image_base
         dll_info.text_offset = win_prog_info.text_offset
         dll_info.machine = win_prog_info.machine
-        dll_info.local_path = full_path
+        dll_info.local_path = full_path[len(self.root_prefix):]
         if dll_info.image_base is not None:
             self.lgr.debug('winDLL addFile tid:%s image_base 0x%x fname: %s' % (tid, dll_info.image_base, fname))
         else:
@@ -437,19 +440,30 @@ class WinDLLMap():
         for section_addr in sorted(sort_map):
             section = sort_map[section_addr]
             if filter is None or filter in section.fname:
+                filename = section.fname
+                if section.local_path is not None:
+                    filename = section.local_path
+                    if filename.startswith(self.root_prefix):
+                        filename = filename[len(self.root_prefix):]
+
+                #basename = ntpath.basename(filename)
+                #if filename == basename and section.local_path is not None:
+                #    filename = section.local_path
+                #    if filename.startswith(self.root_prefix):
+                #        filename = filename[len(self.root_prefix):]
                 if section.size is None:
                     if save:
-                        ofile_fh.write('pid:%s 0x%x size UNKNOWN %s\n' % (section.pid, section.load_addr, section.fname)) 
+                        ofile_fh.write('pid:%s 0x%x size UNKNOWN %s\n' % (section.pid, section.load_addr, filename)) 
                     else:
-                        print('pid:%s 0x%x size UNKNOWN %s' % (section.pid, section.load_addr, section.fname)) 
+                        print('pid:%s 0x%x size UNKNOWN %s' % (section.pid, section.load_addr, filename)) 
                    
                 else:
                     end = section.load_addr+section.size - 1
                     if save:
-                        ofile_fh.write('pid:%s 0x%x - 0x%x %s\n' % (section.pid, section.load_addr, end, section.fname)) 
+                        ofile_fh.write('pid:%s 0x%x - 0x%x %s\n' % (section.pid, section.load_addr, end, filename)) 
                     else:
-                        print('pid:%s 0x%x - 0x%x %s' % (section.pid, section.load_addr, end, section.fname)) 
-                    self.lgr.debug('winDLLMap showSO pid:%s 0x%x - 0x%x %s' % (section.pid, section.load_addr, end, section.fname)) 
+                        print('pid:%s 0x%x - 0x%x %s' % (section.pid, section.load_addr, end, filename)) 
+                    self.lgr.debug('winDLLMap showSO pid:%s 0x%x - 0x%x %s' % (section.pid, section.load_addr, end, filename)) 
         if save:
             ofile_fh.close()
 
@@ -805,7 +819,7 @@ class WinDLLMap():
                 self.lgr.debug('winDLL addSectionFunction text_offset is None fun_path: %s' % (fun_path))
             self.lgr.debug('winDLL addSectionFunction fname %s machine is %s' % (section.fname, machine))
             word_size = wordSizeFromMachine(machine)
-            self.fun_mgr.add(fun_path, locate, offset=offset, text_offset=text_offset, word_size=word_size)
+            self.fun_mgr.add(fun_path, locate, offset=offset, image_base=section.image_base, text_offset=text_offset, word_size=word_size)
 
 
     def getSO(self, tid=None, quiet=False):
@@ -1065,6 +1079,7 @@ class WinDLLMap():
         sofile = 'logs/somap-%s.somap' % tid
         self.lgr.debug('winDLL checkClibAnalysis tid:%s sofile %s' % (tid, sofile))
         retval = False
+        # TBD why not just pass a json.  use for looking at map after running?
         if not os.path.isfile(sofile):
             self.lgr.debug('winDLL checkClibAnalysis tid:%s no file at %s' % (tid, sofile))
             self.showSO(tid, save=True)
