@@ -182,7 +182,9 @@ class InjectIO():
         # Need analysis of effects of dmods on injectIO since they cause origin resets
         self.reset_debug = reset_debug
         self.src_addr = src_addr
+        # malloc controls whether traceMalloc is used to see malloc calls
         self.malloc = malloc
+        # track_malloc controls whether dataWatch will force-track all malloc'd buffers
         if track_malloc:
             self.lgr.debug('injectIO track malloc')
             self.malloc = True
