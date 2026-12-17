@@ -2712,7 +2712,8 @@ class DataWatch():
             elif self.cpu.architecture != 'ppc32': 
                 if self.mem_something.fun == 'mempcpy':
                     so_file = self.top.getSOFile(eip)
-                    if so_file is not None and 'libc' in so_file.lower():
+                    #if so_file is not None and 'libc' in so_file.lower():
+                    if so_file is not None and resimUtils.isClib(so_file):
                         count_addr = self.mem_utils.readAppPtr(self.cpu, sp+2*word_size, size=word_size)
                         param_length = self.mem_utils.readWord32(self.cpu, count_addr)
                         self.lgr.debug('mempcy but is libc count_addr 0x%x, count %d' % (count_addr, param_length))
@@ -5363,7 +5364,8 @@ class DataWatch():
                     skip_malloc = False
                     if fun == 'malloc':
                         self.lgr.debug('dataWatch checkFree is malloc next frame fname is %s' % self.frames[i-1].fname)
-                        if not 'libc.so' in self.frames[i-1].fname:
+                        #if not 'libc.so' in self.frames[i-1].fname:
+                        if not resimUtils.isClib(self.frames[i-1].fname):
                             self.lgr.debug('dataWatch checkFree suspect malloc ghost frame, ignore it')
                             skip_malloc = True
                     # avoid killing data buffer containing size to malloc some other buffer
@@ -5410,7 +5412,8 @@ class DataWatch():
         if mem_stuff is not None and mem_stuff.fun is not None and mem_stuff.fun.startswith('mempcpy'):
             if mem_stuff.ret_addr is not None:
                 so_file = self.top.getSOFile(mem_stuff.ret_addr)
-                if so_file is not None and 'libc' in so_file.lower():
+                #if so_file is not None and 'libc' in so_file.lower():
+                if so_file is not None and resimUtils.isClib(so_file.lower()):
                     skip_this = True
                     self.lgr.debug('DataWatch lookForMemstuff skip mempcpy called from libc')
                 else:

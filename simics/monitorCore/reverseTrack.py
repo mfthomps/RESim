@@ -23,6 +23,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
 '''
 import dataWatch
+import resimUtils
 from simics import *
 class ReverseTrack():
     def __init__(self, top, dataWatch, context_manager, mem_utils, reverse_to_call, lgr):
@@ -97,7 +98,7 @@ class ReverseTrack():
                 if self.mem_something.fun == 'mempcpy':
                     eip = self.top.getEIP(self.cpu)
                     so_file = self.top.getSOFile(eip)
-                    if so_file is not None and 'libc' in so_file.lower():
+                    if so_file is not None and resimUtils.isClib('libc'):
                         count_addr = self.mem_utils.readPtr(self.cpu, sp+2*self.mem_utils.WORD_SIZE)
                         self.mem_something.count = self.mem_utils.readWord32(self.cpu, count_addr)
                         self.lgr.debug('mempcy but is libc count_addr 0x%x, count %d' % (count_addr, self.mem_something.count))
