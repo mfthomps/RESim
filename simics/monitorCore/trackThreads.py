@@ -80,6 +80,9 @@ class TrackThreads():
                     self.setExecveBreaks(compat32=True)
                 else:
                     self.setExecveBreaks(compat32=self.compat32)
+        if self.top.isWindows(): 
+            # kind of hacky way to make load program info if we are at a snapshot start generated via a toProc operation.
+            self.soMap.getLoadInfo()
         if not self.top.tracingAll(self.cell_name):
             if do_32_64: 
                 self.trackSO()
