@@ -1,4 +1,5 @@
 from simics import *
+import resimUtils
 import json
 class TraceMalloc():
     def __init__(self, top, fun_mgr, context_manager, mem_utils, task_utils, cpu, cell, dataWatch, lgr, comm=None, trace_mgr=None, callback=None):
@@ -11,11 +12,12 @@ class TraceMalloc():
         self.task_utils = task_utils
         self.dataWatch = dataWatch
         self.lgr = lgr
-        self.malloc_hap = None
-        self.calloc_hap = None
-        self.realloc_hap = None
+        self.malloc_hap = []
+        self.calloc_hap = []
+        self.realloc_hap = []
+        self.free_hap = []
+        self.hap_set = [self.malloc_hap, self.calloc_hap, self.realloc_hap, self.free_hap]
         self.malloc_hap_ret = None
-        self.free_hap = None
         self.malloc_list = []
         self.current_malloc = {}
         self.comm = comm
@@ -35,36 +37,37 @@ class TraceMalloc():
             self.realloc_ptr = realloc_ptr
 
     def stopTrace(self):
-        self.lgr.debug('traceMalloc stopTrace')
-        if self.malloc_hap is not None:
-            self.context_manager.genDeleteHap(self.malloc_hap)
-            self.malloc_hap = None
-            self.context_manager.genDeleteHap(self.free_hap)
-            self.free_hap = None
+        self.lgr.debug('TraceMalloc stopTrace')
+        for hap_list in self.hap_set:
+            for hap in hap_list:
+                self.context_manager.genDeleteHap(hap)
+            hap_list = []
         if self.malloc_hap_ret is not None:
             self.context_manager.genDeleteHap(self.malloc_hap_ret)
             self.malloc_hap_ret = None
+
+    def setOneBreak(self, fun, addr, hap):
+        mybreak = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, addr, 1, 0)
+        retval = self.context_manager.genHapIndex("Core_Breakpoint_Memop", hap, fun, mybreak, fun)
+        return retval
 
     def setBreaks(self):
         if self.fun_mgr is not None:
             malloc_fun_addr = self.fun_mgr.getFunEntry('malloc', word_size=self.word_size)
             if malloc_fun_addr is not None:
-                malloc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, malloc_fun_addr, 1, 0)
-                self.malloc_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.mallocHap, 'malloc', malloc_break, 'malloc')
-
-                calloc_fun_addr = self.fun_mgr.getFunEntry('calloc', word_size=self.word_size)
-                calloc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, calloc_fun_addr, 1, 0)
-                self.calloc_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.callocHap, 'calloc', calloc_break, 'calloc')
-
-                realloc_fun_addr = self.fun_mgr.getFunEntry('realloc', word_size=self.word_size)
-                realloc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, realloc_fun_addr, 1, 0)
-                self.calloc_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.reallocHap, 'realloc', realloc_break, 'realloc')
-
-                free_fun_addr = self.fun_mgr.getFunEntry('free', word_size=self.word_size)
-                free_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, free_fun_addr, 1, 0)
-                self.free_hap = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.freeHap, None, free_break, 'free')
-                self.lgr.debug('TraceMalloc setBreaks on malloc 0x%x and free 0x%x' % (malloc_fun_addr, free_fun_addr))
-
+                addr_list = self.fun_mgr.getFunAddrs('malloc', 8)
+                for addr in addr_list: 
+                    self.malloc_hap.append(self.setOneBreak('malloc', addr, self.mallocHap))
+                    self.lgr.debug('TraceMalloc set hap on address 0x%x' % addr)
+                addr_list = self.fun_mgr.getFunAddrs('calloc', 8)
+                for addr in addr_list: 
+                    self.malloc_hap.append(self.setOneBreak('calloc', addr, self.callocHap))
+                addr_list = self.fun_mgr.getFunAddrs('realloc', 8)
+                for addr in addr_list: 
+                    self.realloc_hap.append(self.setOneBreak('realloc', addr, self.reallocHap))
+                addr_list = self.fun_mgr.getFunAddrs('free', 8)
+                for addr in addr_list: 
+                    self.free_hap.append(self.setOneBreak('free', addr, self.freeHap))
             else:
                 self.lgr.error('TraceMalloc, address of malloc not found in idaFuns')
         else:
@@ -72,21 +75,27 @@ class TraceMalloc():
             print('TraceMalloc requested, no fun_mgr')
 
     def mallocHap(self, dumb, context, break_num, memory):
-        if self.malloc_hap is not None:
+        if len(self.malloc_hap) > 0:
             dumb, comm, tid = self.task_utils.curThread() 
             self.lgr.debug('TraceMalloc mallocHap tid:%s' % tid)
             if self.comm is not None and self.comm != comm:
                 return
             size, dumb1, dumb2, ret_addr = self.getCallParams() 
-            if not self.top.isLibc(ret_addr, target_cpu=self.cpu,other_ok=True) and self.top.getSO(ret_addr, target_cpu=self.cpu) is not None:
-                malloc_rec = self.MallocRec('malloc', tid, size, self.cpu.cycles)
-                malloc_ret_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, ret_addr, 1, 0)
-                self.malloc_hap_ret = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.mallocEndHap, malloc_rec, malloc_ret_break, 'malloc_end')
+            #print('remove this')
+            #SIM_break_simulation('ret_addr 0x%x size 0x%x' % (ret_addr, size))
+            if not self.top.isLibc(ret_addr, target_cpu=self.cpu,other_ok=True): 
+                if self.top.getSO(ret_addr, target_cpu=self.cpu) is not None:
+                    malloc_rec = self.MallocRec('malloc', tid, size, self.cpu.cycles)
+                    malloc_ret_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, ret_addr, 1, 0)
+                    self.malloc_hap_ret = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.mallocEndHap, malloc_rec, malloc_ret_break, 'malloc_end')
+                else:
+                    self.lgr.debug('TraceMalloc mallocHap getSO for ret_addr 0x%x is none.  cycle 0x%x' % (ret_addr, self.cpu.cycles))
             else:
                 fun = self.fun_mgr.getFun(ret_addr)
                 self.lgr.debug('TraceMalloc mallocHap ret_addr 0x%x is CLIB, skip it cycle 0x%x fun: %s' % (ret_addr, self.cpu.cycles, fun))
+
     def callocHap(self, dumb, context, break_num, memory):
-        if self.calloc_hap is not None:
+        if len(self.calloc_hap) > 0:
             dumb, comm, tid = self.task_utils.curThread() 
             self.lgr.debug('TraceMalloc callocHap tid:%s' % tid)
             if self.comm is not None and self.comm != comm:
@@ -100,7 +109,7 @@ class TraceMalloc():
                 self.lgr.debug('TraceMalloc callocHap ret_addr 0x%x is CLIB, skip it cycle 0x%x' % (ret_addr, self.cpu.cycles))
 
     def reallocHap(self, dumb, context, break_num, memory):
-        if self.realloc_hap is not None:
+        if len(self.realloc_hap) > 0:
             dumb, comm, tid = self.task_utils.curThread() 
             self.lgr.debug('TraceMalloc reallocHap tid:%s' % tid)
             ptr = None
@@ -117,7 +126,7 @@ class TraceMalloc():
                 self.lgr.debug('TraceMalloc mallocHap ret_addr 0x%x is CLIB, skip it cycle 0x%x' % (ret_addr, self.cpu.cycles))
 
     def freeHap(self, dumb, context, break_num, memory):
-        if self.free_hap is not None:
+        if len(self.free_hap) > 0:
             dumb, comm, tid = self.task_utils.curThread() 
             #self.lgr.debug('TraceMalloc freeHap tid:%s cycle 0x%x' % (tid, self.cpu.cycles))
             addr, dumb1, dumb2, ret_addr = self.getCallParams() 
@@ -132,7 +141,7 @@ class TraceMalloc():
     def mallocEndHap(self, malloc_rec, context, break_num, memory):
         if self.malloc_hap_ret is not None:
             dumb, comm, tid = self.task_utils.curThread() 
-            self.lgr.debug('TraceMalloc mallocEndHap tid:%s cycle 0x%x' % (tid, self.cpu.cycles))
+            self.lgr.debug('TraceMalloc mallocEndHap tid:%s ip 0x%x cycle 0x%x' % (tid, memory.logical_address, self.cpu.cycles))
             if self.cpu.architecture == 'arm':
                 addr = self.mem_utils.getRegValue(self.cpu, 'r0') 
                 #self.lgr.debug('malloc addr 0x%x' % addr)
@@ -183,43 +192,10 @@ class TraceMalloc():
         with open('/tmp/alloc.json', 'w') as fh:
             fh.write(json.dumps(jlist))
 
-    def getCallParams(self, word_size=None):
-        if word_size is None:
-            word_size = self.mem_utils.wordSize(self.cpu)
-        retval1 = None
-        retval2 = None
-        retval3 = None
-        if self.cpu.architecture.startswith('arm'):
-            if self.cpu.architecture == 'arm64' and self.mem_utils.arm64App(self.cpu):
-                retval1 = self.mem_utils.getRegValue(self.cpu, 'x0')
-                retval2 = self.mem_utils.getRegValue(self.cpu, 'x1')
-                retval3 = self.mem_utils.getRegValue(self.cpu, 'x2')
-            else:
-                retval1 = self.mem_utils.getRegValue(self.cpu, 'r0')
-                retval2 = self.mem_utils.getRegValue(self.cpu, 'r1')
-                retval3 = self.mem_utils.getRegValue(self.cpu, 'r2')
-        elif self.cpu.architecture == 'ppc32':
-                retval1 = self.mem_utils.getRegValue(self.cpu, 'r3')
-                retval2 = self.mem_utils.getRegValue(self.cpu, 'r4')
-                retval3 = self.mem_utils.getRegValue(self.cpu, 'r5')
-        elif self.top.isWindows(cpu=self.cpu) and word_size == 8:
-            retval1 = self.mem_utils.getRegValue(self.cpu, 'rcx')
-            retval2 = self.mem_utils.getRegValue(self.cpu, 'rdx')
-            retval3 = self.mem_utils.getRegValue(self.cpu, 'r8')
-        #elif self.top.isWindows(target=self.cell_name) and not force_sp:
-        #    retval1 = self.mem_utils.getRegValue(self.cpu, 'eax')
-        #    retval2 = self.mem_utils.getRegValue(self.cpu, 'ebx')
-        #    retval3 = self.mem_utils.getRegValue(self.cpu, 'ecx')
-        elif word_size == 8:
-            retval1 = self.mem_utils.getRegValue(self.cpu, 'rdi')
-            retval2 = self.mem_utils.getRegValue(self.cpu, 'rsi')
-            retval3 = self.mem_utils.getRegValue(self.cpu, 'rdx')
-        else:
-            sp = self.mem_utils.getRegValue(self.cpu, 'sp')
-            retval1 = self.mem_utils.readAppPtr(self.cpu, sp, size=word_size)
-            retval2 = self.mem_utils.readAppPtr(self.cpu, sp+word_size, size=word_size)
-            retval3 = self.mem_utils.readAppPtr(self.cpu, sp+2*word_size, size=word_size)
-
+    def getCallParams(self):
+        sp = self.mem_utils.getRegValue(self.cpu, 'sp')
+        param_sp = sp + self.word_size
+        retval1, retval2, retval3 = resimUtils.getCallParams(param_sp, self.cpu, self.mem_utils, word_size=self.word_size, windows=self.top.isWindows())
         if self.cpu.architecture == 'arm':
             ret_addr = self.mem_utils.getRegValue(self.cpu, 'lr') 
         elif self.cpu.architecture == 'arm64':
@@ -227,8 +203,7 @@ class TraceMalloc():
         elif self.cpu.architecture == 'ppc32':
             ret_addr = self.mem_utils.getRegValue(self.cpu, 'lr') 
         else:
-            sp = self.mem_utils.getRegValue(self.cpu, 'sp')
-            ret_addr = self.mem_utils.readPtr(self.cpu, sp)
+            ret_addr = self.mem_utils.readAppPtr(self.cpu, sp, size=self.word_size)
 
         return retval1, retval2, retval3, ret_addr
 
