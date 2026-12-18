@@ -1074,7 +1074,8 @@ class WatchMarks():
     def rmLast(self, count=1):
         self.lgr.debug('watchMarks rmLast %d' % count)
         for i in range(count):
-            self.mark_list.pop() 
+            wm = self.mark_list.pop() 
+            self.lgr.debug('watchMarks rmLast popped %s' % wm.mark.getMsg())
 
     def getWatchMarks(self, origin=0):
         retval = []
