@@ -523,9 +523,9 @@ class FunMgr():
         if addr not in self.so_checked[comm]: 
             self.so_checked[comm].append(addr)
 
-    def getFunAddrs(self, fun_name):
+    def getFunAddrs(self, fun_name, size=None):
         comm = self.getComm()
-        return self.ida_funs[comm].getAllFunEntries(fun_name)
+        return self.ida_funs[comm].getAllFunEntries(fun_name, size=size)
 
     def showFunAddrs(self, fun_name):
         comm = self.getComm()

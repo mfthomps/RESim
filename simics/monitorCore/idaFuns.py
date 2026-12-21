@@ -413,11 +413,16 @@ class IDAFuns():
                     size = self.funs[fun]['end'] - self.funs[fun]['start'] 
                     print('fun entry 0x%x size %d' % (fun, size))
 
-    def getAllFunEntries(self, fun_name):
+    def getAllFunEntries(self, fun_name, size=None):
+        ''' 
+        get all entry points for a given function.  Optional size results in only funs whose size is <= given size
+        '''
         retval = []
         for fun in self.funs:
             if self.funs[fun]['name'] == fun_name:
-                retval.append(fun)
+                fun_size = self.getFunSize(fun)
+                if size is None or fun_size <= size:
+                    retval.append(fun)
         return retval
 
     def getFunEntry(self, fun_name, word_size=None):
@@ -448,23 +453,25 @@ class IDAFuns():
                     got_match = True
                 self.lgr.debug('\tgetFunEntry got startswith match %s' % self.funs[fun]['name'])
                 #print('getFunEntry got match')
+                size = self.getFunSize(fun)
                 if 'ranges' in self.funs[fun]:
-                    size = self.funs[fun]['ranges'][0]['end'] - self.funs[fun]['ranges'][0]['start']
-                    if fun_name == 'malloc':
-                        self.lgr.debug('\t wtf size 0x%X start 0x%x' % (size, self.funs[fun]['ranges'][0]['start']))
                     if size > big or force_match:
                         big = size
                         retval = self.funs[fun]['ranges'][0]['start']
                         self.lgr.debug('\tgetFunEntry retval from ranges now 0x%x' % (retval))
-                        if group is not None:
-                            self.lgr.debug('\tgetFunEntry group was %s word_size %s' % (group.fname, group.word_size))
                 else:
-                    size = self.funs[fun]['end'] - self.funs[fun]['start'] 
                     if size > big or force_match:
                         big = size
                         retval = self.funs[fun]['start']
                         self.lgr.debug('\tgetFunEntry retval now 0x%x' % retval)
         return retval
+
+    def getFunSize(self, fun):
+        if 'ranges' in self.funs[fun]:
+            size = self.funs[fun]['ranges'][0]['end'] - self.funs[fun]['ranges'][0]['start']
+        else:
+            size = self.funs[fun]['end'] - self.funs[fun]['start'] 
+        return size
  
     def getFunLoaded(self, fun_addr):
         ''' get the loaded function entry for a given analysis function address '''
@@ -553,8 +560,6 @@ class IDAFuns():
                 return None
             #self.lgr.debug('idaFuns getFnameAddrs 0x%x try fname %s with start 0x%x end 0x%x' % (addr, fname, self.fname_addrs[fname].start, self.fname_addrs[fname].end))
             if addr >= self.fname_addrs[fname].start and addr <= self.fname_addrs[fname].end:
-                if fname == 'msvcrt.dll':
-                    self.lgr.debug('idaFuns getFnameAddrs 0x%x got fname %s with start 0x%x end 0x%x' % (addr, fname, self.fname_addrs[fname].start, self.fname_addrs[fname].end))
                 retval = self.fname_addrs[fname]
                 break
         if retval is None:
