@@ -7,6 +7,7 @@ import ntpath
 import soMap
 import winProg
 import resimUtils
+from simics import *
 resim_dir = os.getenv('RESIM_DIR')
 sys.path.append(os.path.join(resim_dir, 'simics', 'bin'))
 import missingDLLAnalysis
@@ -82,12 +83,13 @@ def wordSizeFromMachine(machine):
    return retval
 
 class WinDLLMap():
-    def __init__(self, top, cpu, cell_name, mem_utils, task_utils, context_manager, run_from_snap, lgr):
+    def __init__(self, top, cpu, cell_name, mem_utils, task_utils, context_manager, reverse_mgr, run_from_snap, lgr):
         self.cpu = cpu
         self.cell_name = cell_name
         self.task_utils = task_utils
         self.mem_utils = mem_utils
         self.context_manager = context_manager
+        self.reverse_mgr = reverse_mgr
         self.lgr = lgr
         self.top = top
         self.open_files = {}
@@ -823,7 +825,7 @@ class WinDLLMap():
 
 
     def getSO(self, tid=None, quiet=False):
-        self.lgr.debug('winDLL getSO tid %s ' % tid)
+        self.lgr.debug('winDLL getSO tid %s quiet %r' % (tid, quiet))
         retval = {}
         if tid is None:
             cpu, comm, tid = self.task_utils.curThread() 
@@ -860,8 +862,7 @@ class WinDLLMap():
                 retval['sections'].append(section)
 
         ret_json = json.dumps(retval) 
-        if not quiet:
-            print(ret_json)
+        self.lgr.debug('winDLL getSO json len %s' % len(ret_json));
         return ret_json
 
     def wordSize(self, tid=None):
@@ -1127,3 +1128,45 @@ class WinDLLMap():
             win_prog_info = winProg.getWinProgInfo(self.cpu, self.mem_utils, eproc, full_path, os_type, self.lgr)
             self.addText(prog, tid, win_prog_info.load_addr, win_prog_info.text_size, win_prog_info.machine, 
                         win_prog_info.image_base, win_prog_info.text_offset, full_path)
+
+    def revToKnown(self, skip, no_libc=False):
+       # return True if we set a breakpoint and are reversing
+       cpu, comm, cur_tid = self.task_utils.curThread() 
+       pid = self.pidFromTID(cur_tid)
+       break_list = []
+       self.lgr.debug('winDLLMap revToKnown for %s' % pid)
+       if pid in self.section_map:
+        for fname in self.section_map[pid]:
+            self.lgr.debug('winDLLMap revToKnown %d sections for %s' % (len(self.section_map[pid]), pid))
+            section = self.section_map[pid][fname]
+            if section.pid == pid:
+                if section.load_addr is None:
+                    continue
+            else:
+                self.lgr.debug('winDLLMap revToKnow, section.pid %s wanted %s' % (section.pid, pid))
+                continue
+            start = section.load_addr
+            length = section.size
+            fname = section.fname
+            end = start + length - 1
+            if no_libc and resimUtils.isClib(fname):
+                self.lgr.debug('winDLLMap revToKnow skip libc %s' % (fname))
+            elif skip is None or not (skip >= start and skip <= end):
+                proc_bp = self.reverse_mgr.SIM_breakpoint(cpu.current_context, Sim_Break_Linear, Sim_Access_Execute, start, length, 0)
+                break_list.append(proc_bp)
+                self.lgr.debug('winDLLMap revToKnow lib %s 0x%x 0x%x bp %d' % (fname, start, length, proc_bp))
+            else:
+                self.lgr.debug('winDLLMap revToKnow, skip %s' % (fname))
+       else:
+           self.lgr.debug('winDLLMap revToKnown no section_map entry for %s' % pid)
+       if len(break_list) > 0:  
+           self.lgr.debug('winDLLMap revToKnown call revToWhatever')
+           self.top.revToWhatever(break_list, self.didRevToKnown, tid=cur_tid)
+           return True
+       else:
+           self.lgr.debug('winDLLMap revToKnown set no breaks, do nothing')
+           return False
+
+    def didRevToKnown(self):
+        self.lgr.debug('didRevToKnown')
+        print('at some so?')
