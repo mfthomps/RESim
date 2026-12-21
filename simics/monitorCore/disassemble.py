@@ -32,6 +32,7 @@ from simics import *
 import cli
 import sys
 import os
+from collections import OrderedDict
 sys.path.insert(0,'/usr/local/lib/python3.10/dist-packages')
 home=os.getenv('HOME')
 parts = cli.quiet_run_command('version')
@@ -79,10 +80,29 @@ class Disassemble():
             self.md32 = None
             self.md64 = None
 
+    def showPrevInstruction(self, addr, fun_addr, count=1):
+        instruct_dict = self.getAllPrevInstruction(addr, fun_addr)
+        # Slice the last N items
+        last_n = list(instruct_dict.items())[-count:]
+
+        for key, value in last_n:
+          #print(f"{key}: {value}")
+          print('0x%x %s' % (key, value))
+
     def getPrevInstruction(self, addr, fun_addr):
+        instruct_dict = self.getAllPrevInstruction(addr, fun_addr)
+        # Slice the last N items
+        last_n = list(instruct_dict.items())[-2:]
+        retval = None
+        for key, value in last_n:
+          retval = key
+          break
+        return retval 
+
+    def getAllPrevInstruction(self, addr, fun_addr):
         ''' Find the instruction that preceeds the given address. Inputs are load values '''
         #self.lgr.debug('disassemble getPrevInstruction from addr 0x%x' % addr) 
-        retval = None
+        retval = OrderedDict()
         if self.so_map.wordSize() == 4:
             #self.lgr.debug('disassemble getPrevInstruction word size 4')
             md = self.md32
@@ -110,9 +130,10 @@ class Disassemble():
         if fname in self.prog_bytes:
             for (address, size, mnemonic, op_str) in md.disasm_lite(self.prog_bytes[fname][fun_addr_orig:], fun_addr, count=max_instructs):
                 #self.lgr.debug("disassemble getPrevInstruction 0x%x:\t%s\t%s" %(address, mnemonic, op_str))
+                retval[address] = '%s %s' % (mnemonic, op_str)
                 if address == addr:
                     #self.lgr.debug("disassemble getPrevInstruction FOUND IT 0x%x:\t%s\t%s" %(address, mnemonic, op_str))
-                    retval = prev 
+                    #retval = prev 
                     #if prev_mnemonic == 'call':
                     #    retval = prev 
                     #else:
@@ -128,13 +149,13 @@ class Disassemble():
             self.lgr.debug('disassemble getPreviousInstruction fname %s not in prog_bytes, see below for what is' % fname)
             for item in self.prog_bytes:
                 self.lgr.debug('\t%s' % item)
-        if retval is None:
-            # could be odd data on stack that would fall in this function
-            #self.lgr.debug('disassemble getPrevInstruction failed to find address 0x%x in function 0x%x after %d instructions' % (addr, fun_addr, max_instructs))
-            pass
-        else:
-            #self.lgr.debug('disassemble getPrevInstruction prev instruct was at 0x%x' % retval) 
-            pass
+        #if retval is None:
+        #    # could be odd data on stack that would fall in this function
+        #    #self.lgr.debug('disassemble getPrevInstruction failed to find address 0x%x in function 0x%x after %d instructions' % (addr, fun_addr, max_instructs))
+        #    pass
+        ##else:
+        #    #self.lgr.debug('disassemble getPrevInstruction prev instruct was at 0x%x' % retval) 
+        #    pass
         return retval
 
     def getProgBytes(self, addr, fname=None):
