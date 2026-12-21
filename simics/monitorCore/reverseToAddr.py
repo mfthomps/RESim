@@ -80,7 +80,9 @@ class reverseToAddr():
         cpu, comm, tid  = self.task_utils.curThread()
         eip = self.top.getEIP()
         first = self.top.getFirstCycle()
-        self.lgr.debug('reverseToAddr stopHap eip: %x cycles: 0x%x first cycle: 0x%x self.quiet %s' % (eip, cpu.cycles, first, self.quiet))
+        self.lgr.debug('reverseToAddr stopHap eip: %x cycles: 0x%x first cycle: 0x%x self.quiet %s error_string %s' % (eip, cpu.cycles, first, self.quiet, error_string))
+        if error_string is not None:
+           print(error_string)
         self.top.RES_delete_stop_hap_run_alone(None, your_stop=True)
         if cpu.cycles <= first and eip != self.address:
             self.lgr.error('reverseToAddr stopHap eip: %x cycles: 0x%x at first cycle' % (eip, cpu.cycles))
