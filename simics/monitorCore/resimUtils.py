@@ -539,64 +539,64 @@ def getAnalysisPath(ini, fname, fun_list_cache = [], lgr=None, root_prefix=None)
     be windows, requiring caching and other search schemes.
     '''
     retval = None
-    if lgr is not None:
-        lgr.debug('resimUtils getAnalyisPath find %s' % fname)
-    if lgr is not None:
-        lgr.debug('resimUtils getAnalysisPath fname %s' % fname)
+    #if lgr is not None:
+    #    lgr.debug('resimUtils getAnalyisPath find %s' % fname)
+    #if lgr is not None:
+    #    lgr.debug('resimUtils getAnalysisPath fname %s' % fname)
     if root_prefix is None: 
         root_prefix = getIniTargetValue(ini, 'RESIM_ROOT_PREFIX')
     top_dir = getAnalysisRootTopDir(root_prefix)
     root_prefix_abs = os.path.realpath(root_prefix)
-    lgr.debug('resimUtils getAnalysis topdir %s  root_prefix %s' % (top_dir, root_prefix))
+    #lgr.debug('resimUtils getAnalysis topdir %s  root_prefix %s' % (top_dir, root_prefix))
     if fname.startswith(root_prefix):
         fname_abs = os.path.realpath(fname)
-        if lgr is not None:
-            lgr.debug('resimUtils getAnalysisPath %s startswith root. abs is %s' % (fname, fname_abs))
+        #if lgr is not None:
+        #    lgr.debug('resimUtils getAnalysisPath %s startswith root. abs is %s' % (fname, fname_abs))
         if fname_abs.startswith(root_prefix_abs):
             relative = fname_abs[len(root_prefix_abs)+1:] 
             lgr.debug('resimUtils getAnalysisPath fname_abs started with root_prefix_abs')
         else:
             relative = fname_abs[len(root_prefix)+1:] 
-        lgr.debug('resimUtils getAnalysisPath relative path %s to join onto top dir' % relative)
+        #lgr.debug('resimUtils getAnalysisPath relative path %s to join onto top dir' % relative)
         analysis_path = os.path.join(top_dir, relative)+'.funs'
-        lgr.debug('resimUtils getAnalysis path try from relative %s' % analysis_path)
+        #lgr.debug('resimUtils getAnalysis path try from relative %s' % analysis_path)
         if os.path.isfile(analysis_path):
             retval = analysis_path[:-5]
             lgr.debug('resimUtils getAnalysis got it %s' % retval)
         else:
             relative = fname[len(root_prefix)+1:]
-            lgr.debug('resimUtils getAnalysis try simlink relative %s' % relative)
+            #lgr.debug('resimUtils getAnalysis try simlink relative %s' % relative)
             analysis_path = os.path.join(top_dir, relative)+'.funs'
-            lgr.debug('resimUtils getAnalysis try path %s' % analysis_path)
+            #lgr.debug('resimUtils getAnalysis try path %s' % analysis_path)
             if os.path.isfile(analysis_path):
                 retval = analysis_path[:-5]
-                lgr.debug('resimUtils getAnalysis symlink got it %s' % retval)
+                #lgr.debug('resimUtils getAnalysis symlink got it %s' % retval)
             else:
                 analysis_path = fname_abs+'.funs'
-                lgr.debug('resimUtils getAnalysis try shared path %s' % analysis_path)
+                #lgr.debug('resimUtils getAnalysis try shared path %s' % analysis_path)
                 if os.path.isfile(analysis_path):
                     retval = analysis_path[:-5]
-                    lgr.debug('resimUtils getAnalysis analysis shared with binary %s' % retval)
+                #    lgr.debug('resimUtils getAnalysis analysis shared with binary %s' % retval)
     else:
         if fname.startswith('/'):
             fname = fname[1:]
         # try joining with root prefix so we can check for sym links
         with_root = os.path.join(root_prefix, fname)
         fname_abs = os.path.realpath(with_root)
-        if lgr is not None:
-            lgr.debug('resimUtils getAnalysis fname %s did not start with root prefix.  with root would be %s, and abs of that %s' % (fname, with_root, fname_abs))
+        #if lgr is not None:
+        #    lgr.debug('resimUtils getAnalysis fname %s did not start with root prefix.  with root would be %s, and abs of that %s' % (fname, with_root, fname_abs))
         if fname_abs.startswith(root_prefix_abs):
             relative = fname_abs[len(root_prefix_abs)+1:] 
-            lgr.debug('resimUtils getAnalysisPath fname_abs started with root_prefix_abs relative %s' % relative)
+            #lgr.debug('resimUtils getAnalysisPath fname_abs started with root_prefix_abs relative %s' % relative)
         else:
             relative = fname_abs[len(root_prefix)+1:] 
-            lgr.debug('resimUtils getAnalysisPath fname_abs not started root_prefix_abs relative %s' % relative)
+            #lgr.debug('resimUtils getAnalysisPath fname_abs not started root_prefix_abs relative %s' % relative)
                 
         analysis_path = os.path.join(top_dir, relative)+'.funs'
-        lgr.debug('resimUtils getAnalysis joined relative to top dir for %s' % analysis_path)
+        #lgr.debug('resimUtils getAnalysis joined relative to top dir for %s' % analysis_path)
         if os.path.isfile(analysis_path):
             retval = analysis_path[:-5]
-            lgr.debug('resimUtils getAnalysis got it not start with root_prefix %s' % retval)
+            #lgr.debug('resimUtils getAnalysis got it not start with root_prefix %s' % retval)
     #lgr.debug('getAnalysisPath root_prefix %s  fname %s' % (root_prefix, fname))
     #if retval is None and root_prefix is not None and fname.startswith(root_prefix):
     #    rest = fname[len(root_prefix):]        
@@ -607,12 +607,12 @@ def getAnalysisPath(ini, fname, fun_list_cache = [], lgr=None, root_prefix=None)
        
     if retval is None:    
         # try looking in cache and dealing with Windows paths
-        if lgr is not None:
-            lgr.debug('resimUtils getAnalysisPath top_dir %s' % (top_dir))
+        #if lgr is not None:
+        #    lgr.debug('resimUtils getAnalysisPath top_dir %s' % (top_dir))
         if len(fun_list_cache) == 0:
             fun_list_cache = findListFrom('*.funs', top_dir)
-            if lgr is not None:
-                lgr.debug('resimUtils getAnalysisPath loaded %d fun files into cache top_dir %s' % (len(fun_list_cache), top_dir))
+            #if lgr is not None:
+            #    lgr.debug('resimUtils getAnalysisPath loaded %d fun files into cache top_dir %s' % (len(fun_list_cache), top_dir))
 
         if '\\' in fname:
             fname = fname.replace('\\', '/')
@@ -624,28 +624,28 @@ def getAnalysisPath(ini, fname, fun_list_cache = [], lgr=None, root_prefix=None)
 
         base = os.path.basename(fname)+'.funs'
         #if base.upper() in map(str.upper, fun_list_cache):
-        lgr.debug('resimUtils getAnalysisPath call soMatch for %s' % fname)
+        #lgr.debug('resimUtils getAnalysisPath call soMatch for %s' % fname)
         is_match = soMatch(fname, fun_list_cache, lgr)
         if is_match is not None:
             parent = os.path.dirname(fname)
             with_funs = os.path.join(parent, is_match)
             #with_funs = fname+'.funs'
-            if lgr is not None:
-                lgr.debug('resimUtils getAnalysisPath look for path for %s top_dir %s' % (with_funs, top_dir))
+            #if lgr is not None:
+            #    lgr.debug('resimUtils getAnalysisPath look for path for %s top_dir %s' % (with_funs, top_dir))
             retval = getfileInsensitive(with_funs, top_dir, [], lgr, force_look=True)
             if retval is not None:
-                if lgr is not None:
-                    lgr.debug('resimUtils getAnalysisPath got %s from %s' % (retval, with_funs))
+                #if lgr is not None:
+                #    lgr.debug('resimUtils getAnalysisPath got %s from %s' % (retval, with_funs))
                 retval = retval[:-5]
         else:
-            if lgr is not None:
-                lgr.debug('resimUtils getAnalysisPath %s not in cache' % base)
+            #if lgr is not None:
+            #    lgr.debug('resimUtils getAnalysisPath %s not in cache' % base)
             pass
 
     return retval
 
 clib_dep = {'libc.': 0,  'libstdc': 0, 'ld-musl-i386': 0, 'kernelbase': 0, 'ws2_32': 0, 'msvcr': 0, 'msvcp': 0, 'kernel32': 0, 'ucrtbase': 0, 
-             'vcruntime': 0, 'mswsock.dll': 2, 
+             'vcruntime': 0, 'mswsock.dll': 2, 'wow64cpu':1,
              'ws2_32.dll':2, 'qt5core': 5, 'libqt6core': 6, 'qt5network':4, 'libqt6network':4}
 
 def getClibIndex(fname):
@@ -1175,4 +1175,47 @@ def itemInString(string, items):
         if i in string:
             return True
     return False
+
+def getCallParams(sp, cpu, mem_utils, word_size=None, windows=False):
+        if word_size is None:
+            word_size = mem_utils.wordSize(cpu)
+        retval1 = None
+        retval2 = None
+        retval3 = None
+        if cpu.architecture.startswith('arm'):
+            if cpu.architecture == 'arm64' and mem_utils.arm64App(cpu):
+                retval1 = mem_utils.getRegValue(cpu, 'x0')
+                retval2 = mem_utils.getRegValue(cpu, 'x1')
+                retval3 = mem_utils.getRegValue(cpu, 'x2')
+            else:
+                retval1 = mem_utils.getRegValue(cpu, 'r0')
+                retval2 = mem_utils.getRegValue(cpu, 'r1')
+                retval3 = mem_utils.getRegValue(cpu, 'r2')
+        elif cpu.architecture == 'ppc32':
+                retval1 = mem_utils.getRegValue(cpu, 'r3')
+                retval2 = mem_utils.getRegValue(cpu, 'r4')
+                retval3 = mem_utils.getRegValue(cpu, 'r5')
+        elif windows and word_size == 8:
+            retval1 = mem_utils.getRegValue(cpu, 'rcx')
+            retval2 = mem_utils.getRegValue(cpu, 'rdx')
+            retval3 = mem_utils.getRegValue(cpu, 'r8')
+        elif word_size == 8:
+            retval1 = mem_utils.getRegValue(cpu, 'rdi')
+            retval2 = mem_utils.getRegValue(cpu, 'rsi')
+            retval3 = mem_utils.getRegValue(cpu, 'rdx')
+        else:
+            retval1 = mem_utils.readAppPtr(cpu, sp, size=word_size)
+            retval2 = mem_utils.readAppPtr(cpu, sp+word_size, size=word_size)
+            retval3 = mem_utils.readAppPtr(cpu, sp+2*word_size, size=word_size)
+        return retval1, retval2, retval3
+
+
+def getPidPart(tid):
+    if tid is None:
+        return None
+    tid = str(tid)
+    if '-' in tid:
+        return tid.split('-')[0]
+    else:
+        return tid
 
