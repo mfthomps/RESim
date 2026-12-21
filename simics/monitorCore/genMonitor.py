@@ -152,6 +152,9 @@ import record32BitEnter
 import auxVector
 import backtrackMarks
 import reverseToData
+import trackFuns
+import winUtils
+import chunker
 
 #import fsMgr
 import json
@@ -387,6 +390,8 @@ class GenMonitor():
 
         # used in runToCycle
         self.cycle_event_callback = {}
+
+        self.track_funs = None
 
         ''' **** NO init data below here**** '''
         self.lgr.debug('genMonitor call genInit')
@@ -849,7 +854,7 @@ class GenMonitor():
             self.traceProcs[cell_name] = traceProcs.TraceProcs(cell_name, self.exit_watch[cell_name], self.task_utils[cell_name], self.lgr, run_from_snap = self.run_from_snap)
             if self.isWindows(target=cell_name):
                 self.soMap[cell_name] = winDLLMap.WinDLLMap(self, cpu, cell_name, self.mem_utils[cell_name], self.task_utils[cell_name], 
-                          self.context_manager[cell_name], self.run_from_snap, self.lgr)
+                          self.context_manager[cell_name], self.reverse_mgr[cell_name], self.run_from_snap, self.lgr)
             elif self.isVxDKM(target=cell_name):
                 self.soMap[cell_name] = vxKModules.VxKModules(self, cell_name, cpu, self.mem_utils[cell_name], self.task_utils[cell_name], 
                           self.targetFS[cell_name], self.comp_dict[cell_name], self.lgr)
@@ -3012,8 +3017,8 @@ class GenMonitor():
         self.lgr.debug('stopTrace')
         self.is_monitor_running.setRunning(False)
         self.syscallManager[self.target].rmAllSyscalls()
-        if self.isWindows():
-            self.traceAll[self.target] = None
+        if self.isWindows() and self.target in self.trace_all:
+            self.trace_all[self.target] = None
 
     def rmCallTrace(self, cell_name, callname):
         ''' remove a call trace and all of its aliases '''
@@ -4145,6 +4150,12 @@ class GenMonitor():
         self.lgr.debug('getLoadOffset for %s got 0x%x' % (fname, offset))
         return offset
 
+    def getSOStart(self, eip):
+        fname, start, end = self.soMap[target].getSOInfo(eip)
+        if start is None:
+            self.lgr.debug('getSOStart for eip 0x%x got None' % eip)
+        return start
+
     def getSO(self, eip, show_orig=False, target_cpu=None, just_name=False, with_fun=False):
         retval = None
         if target_cpu is None:
@@ -4183,8 +4194,26 @@ class GenMonitor():
         self.lgr.debug('listSOMap for cell %s' % self.target)
         self.soMap[self.target].listSO(filter=filter)
 
-    def getSOMap(self, quiet=False):
-        return self.soMap[self.target].getSO(quiet=quiet)
+    def getSOMap(self, quiet=False, chunk=False):
+        self.lgr.debug('getSOMap quiet %r' % quiet)
+        retval = self.soMap[self.target].getSO(quiet=quiet)
+        if chunk and len(retval) > 4096:
+            self.chunker = chunker.Chunker(retval, 4096, self.lgr)
+            retval = self.chunker.msg()
+            #retval = 'number of chunks %d' % self.chunker.numChunks() 
+        if not quiet:
+            print(retval)
+            #return None
+        else:
+            return retval
+
+    def nextChunk(self):
+        if self.chunker is not None: 
+            chunk = self.chunker.nextChunk()
+            if chunk is not None:
+                print(chunk)
+        else:
+            self.lgr.error('chunker called but not self.chunker')
 
     def getSOFile(self, addr):
         fname = self.soMap[self.target].getSOFile(addr)
@@ -5139,6 +5168,8 @@ class GenMonitor():
                 self.injectIOInstance.delCallHap()
             self.track_finished = True
             self.stackFrameManager[self.target].clearCache()
+            if self.track_funs is not None:
+                self.track_funs.stopTrack()
 
     def goToWatchMark(self, index):
         return self.goToDataMark(index)
@@ -5154,9 +5185,11 @@ class GenMonitor():
         self.stopTracking()
         cycle = self.dataWatch[self.target].goToMark(index)
         if cycle is not None:
-            self.context_manager[self.target].watchTasks(set_debug_tid=True)
-            if not was_watching:
-                self.context_manager[self.target].setAllHap()
+            # eh? why watch tasks
+            #self.context_manager[self.target].watchTasks(set_debug_tid=True)
+            #if not was_watching:
+            #    self.context_manager[self.target].setAllHap()
+            pass
         else:
             print('Index %d does not have an associated data mark.' % index)
         return cycle
@@ -5413,11 +5446,7 @@ class GenMonitor():
         cpu = self.cell_config.cpuFromCell(self.target)
         eip = self.mem_utils[self.target].getRegValue(cpu, 'eip')
         self.lgr.debug('revToOther eip 0x%x' % eip)
-
-        if self.isWindows():
-            self.lgr.error('revToOther not yet on windows')
-        else:
-            self.soMap[self.target].revToKnown(eip, no_libc=no_libc)
+        self.soMap[self.target].revToKnown(eip, no_libc=no_libc)
 
     def revToSO(self, lib):
         ''' Reverse execution until a named library is entered '''
@@ -7014,6 +7043,8 @@ class GenMonitor():
         self.run_to[self.target].traceSO(threads=threads)
 
     def skipToCycle(self, cycle, cpu=None, disable=False, quiet=True):
+        if cycle is None:
+            self.lgr.error('skipToCycle called with cycle of None')
         if cpu is None:
             cpu = self.cell_config.cpuFromCell(self.target)
             # assumption called by user, so reset watches
@@ -7360,7 +7391,7 @@ class GenMonitor():
         target = self.cell_config.cellFromCPU(cpu)
         return self.disassemble_instruct[target].getDisassemble(addr, force=force, fname=fname)
 
-    def traceFuns(self):
+    def traceAllFuns(self):
         self.fun_mgr.traceFuns()
   
     def showOrig(self, pc): 
@@ -7645,6 +7676,18 @@ class GenMonitor():
         if self.track_threads is not None and target in self.track_threads:
             self.track_threads[target].pauseTrack(pause)
 
+    def showPrevInstruction(self, addr, count=1):
+        if self.fun_mgr is None:
+            print('No fun_mgr, debugging?')
+            return
+        cpu = self.cell_config.cpuFromCell(self.target)
+        fun_addr = self.fun_mgr.getFun(addr)
+        if fun_addr is not None:
+            self.lgr.debug('getPrevInstruction for addr 0x%x fun_addr is 0x%x' % (addr, fun_addr))
+            self.disassemble_instruct[self.target].showPrevInstruction(addr, fun_addr, count=count+1)
+        else:
+            print('No function found for 0x%x' % addr)
+
     def getPrevInstruction(self, addr):
         cpu = self.cell_config.cpuFromCell(self.target)
         fun_addr = self.fun_mgr.getFun(addr)
@@ -7652,7 +7695,7 @@ class GenMonitor():
             self.lgr.debug('getPrevInstruction for addr 0x%x fun_addr is 0x%x' % (addr, fun_addr))
             prev = self.disassemble_instruct[self.target].getPrevInstruction(addr, fun_addr)
             if prev is not None:
-                print('Instruction address prior to 0x%x is 0x%x' % (addr, prev))
+                print('Instruction address prior to 0x%x is %s' % (addr, prev))
             else:
                 print('Failed')
         else:
@@ -7672,7 +7715,10 @@ class GenMonitor():
         cpu = self.cell_config.cpuFromCell(self.target)
         cycle = cpu.cycles
         file_off = backtrackMarks.findFileOffset(watch_marks, addr, cycle)
-        print('File offset 0x%x' % file_off)
+        if file_off is not None:
+            print('File offset 0x%x' % file_off)
+        else:
+            print('Failed tracking address 0x%x, is it in a buffer?' % addr)
 
     def getTraceMgr(self, target=None):
         if target is None:
@@ -7702,6 +7748,24 @@ class GenMonitor():
     def showRootPrefix(self):
         root_prefix = self.comp_dict[self.target]['RESIM_ROOT_PREFIX']
         print(root_prefix)
+
+    def trackFun(self, fun):
+        if self.track_funs is None:
+            cpu = self.cell_config.cpuFromCell(self.target)
+            cell = self.cell_config.cell_context[self.target]
+            self.track_funs = trackFuns.TrackFuns(self, self.fun_mgr, self.context_manager[self.target], 
+               self.mem_utils[self.target], self.task_utils[self.target], cpu, cell, self.dataWatch[self.target], self.lgr, trace_mgr=self.traceMgr[self.target])
+        self.track_funs.trackFun(fun)
+        self.lgr.debug('trackFun %s' % fun)
+
+    def getCxxThrown(self):
+        cpu = self.cell_config.cpuFromCell(self.target)
+        throw_name, msg, addr = winUtils.getCxxThrown(self, cpu, self.mem_utils[self.target], 4, self.lgr)
+        print('%s %s' % (throw_name, msg))
+        if addr is not None:
+            print('return addr 0x%x' % addr)
+
+
 if __name__=="__main__":        
     print('instantiate the GenMonitor') 
     cgc = GenMonitor()
