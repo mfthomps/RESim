@@ -663,7 +663,7 @@ class MscMark():
         if addr is not None:
             self.msg = '%s read 0x%08x %s' % (fun, addr, msg_append)
         else:
-            self.msg = '%s read None %s' % (fun, msg_append)
+            self.msg = '%s %s' % (fun, msg_append)
     def getMsg(self):
         return self.msg
 
