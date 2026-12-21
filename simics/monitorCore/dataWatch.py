@@ -507,9 +507,12 @@ class DataWatch():
             pass
 
     def addHapAlone(self, ret_to):
-        proc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, ret_to, 1, 0)
-        self.stack_buf_hap[ret_to] = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.stackBufHap, None, proc_break, 'dataWatch_stack_buf_hap')
-        self.lgr.debug('dataWatch addHapAlone added stack_buf_hap[0x%x] %d' % (ret_to, self.stack_buf_hap[ret_to]))
+        if ret_to not in self.stack_buf_hap or self.stack_buf_hap[ret_to] is None:
+            proc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, ret_to, 1, 0)
+            self.stack_buf_hap[ret_to] = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.stackBufHap, None, proc_break, 'dataWatch_stack_buf_hap')
+            self.lgr.debug('dataWatch addHapAlone added stack_buf_hap[0x%x] %d' % (ret_to, self.stack_buf_hap[ret_to]))
+        else:
+            self.lgr.debug('dataWatch addHapAlone ret_to 0x%x already in stack_buf_hap as hap %d' % (ret_to, self.stack_buf_hap[ret_to]))
 
     def manageStackBuf(self, index_list, ret_to):
         if ret_to is not None:
@@ -2353,41 +2356,7 @@ class DataWatch():
         return retval1, retval2, retval3, retval4
 
     def getCallParams(self, sp, word_size=None):
-        if word_size is None:
-            word_size = self.mem_utils.wordSize(self.cpu)
-        retval1 = None
-        retval2 = None
-        retval3 = None
-        if self.cpu.architecture.startswith('arm'):
-            if self.cpu.architecture == 'arm64' and self.mem_utils.arm64App(self.cpu):
-                retval1 = self.mem_utils.getRegValue(self.cpu, 'x0')
-                retval2 = self.mem_utils.getRegValue(self.cpu, 'x1')
-                retval3 = self.mem_utils.getRegValue(self.cpu, 'x2')
-            else:
-                retval1 = self.mem_utils.getRegValue(self.cpu, 'r0')
-                retval2 = self.mem_utils.getRegValue(self.cpu, 'r1')
-                retval3 = self.mem_utils.getRegValue(self.cpu, 'r2')
-        elif self.cpu.architecture == 'ppc32':
-                retval1 = self.mem_utils.getRegValue(self.cpu, 'r3')
-                retval2 = self.mem_utils.getRegValue(self.cpu, 'r4')
-                retval3 = self.mem_utils.getRegValue(self.cpu, 'r5')
-        elif self.top.isWindows(target=self.cell_name) and word_size == 8:
-            retval1 = self.mem_utils.getRegValue(self.cpu, 'rcx')
-            retval2 = self.mem_utils.getRegValue(self.cpu, 'rdx')
-            retval3 = self.mem_utils.getRegValue(self.cpu, 'r8')
-        #elif self.top.isWindows(target=self.cell_name) and not force_sp:
-        #    retval1 = self.mem_utils.getRegValue(self.cpu, 'eax')
-        #    retval2 = self.mem_utils.getRegValue(self.cpu, 'ebx')
-        #    retval3 = self.mem_utils.getRegValue(self.cpu, 'ecx')
-        elif word_size == 8:
-            retval1 = self.mem_utils.getRegValue(self.cpu, 'rdi')
-            retval2 = self.mem_utils.getRegValue(self.cpu, 'rsi')
-            retval3 = self.mem_utils.getRegValue(self.cpu, 'rdx')
-        else:
-            retval1 = self.mem_utils.readAppPtr(self.cpu, sp, size=word_size)
-            retval2 = self.mem_utils.readAppPtr(self.cpu, sp+word_size, size=word_size)
-            retval3 = self.mem_utils.readAppPtr(self.cpu, sp+2*word_size, size=word_size)
-        return retval1, retval2, retval3
+        return resimUtils.getCallParams(sp, self.cpu, self.mem_utils, word_size=word_size, windows=self.top.isWindows(target=self.cell_name))
 
     def getCallParamList(self, sp, word_size=None):
         if word_size is None:
@@ -3865,11 +3834,11 @@ class DataWatch():
             recent_instructs.append(instruct[1])
         return retval
 
-    def checkPushedMsc(self, next_ip, addr):
+    def checkPushedMsc(self, next_ip, addr, word_size):
         retval = False
         fun_list = ['malloc']
         instruct = self.top.disassembleAddress(self.cpu, next_ip)
-        self.lgr.debug('dataWatch checkPushedMsc %s call_instr 0x%x' % (instruct[1], next_ip))
+        self.lgr.debug('dataWatch checkPushedMsc addr 0x%x instruct: %s call_instr 0x%x' % (addr, instruct[1], next_ip))
         prev_mark = self.watchMarks.getPrevMark()
         if self.fun_mgr is not None and self.fun_mgr.isCall(instruct[1]) and isinstance(prev_mark.mark, watchMarks.PushMark):
             self.lgr.debug('dataWatch checkPushedMsc is call')
@@ -3878,10 +3847,12 @@ class DataWatch():
             if fun_hex is not None:
                 for msc_fun in fun_list:
                     if fun.startswith(msc_fun):
-                        prev_src = prev_mark.mark.addr
+                        #prev_src = prev_mark.mark.addr
+                        #self.lgr.debug('dataWatch checkPushedMsc found mark prev_src was 0x%x cycle 0x%x' % (prev_src, self.cpu.cycles))
                         retval = True
                         self.watchMarks.rmLast()
-                        mark = self.watchMarks.mscMark(fun, prev_src, msg_append="Used in call to malloc")
+                        size = self.mem_utils.readAppPtr(self.cpu, addr, size=word_size)
+                        mark = self.watchMarks.mscMark(fun, addr, msg_append="Used in call to malloc size 0x%x" % size)
                         break
         return retval
 
@@ -4334,7 +4305,7 @@ class DataWatch():
         adhoc = self.checkNTOHL(next_next_ip, addr, trans_size, start, length, recent_instructs=recent_instructs)
         instruct = self.top.disassembleAddress(self.cpu, next_next_ip)
         if not adhoc:
-            adhoc = self.checkPushedMsc(next_next_ip, addr)
+            adhoc = self.checkPushedMsc(next_next_ip, addr, word_size)
         if not adhoc:
             adhoc = self.checkPushedTest(next_next_ip, addr, trans_size, start, length, recent_instructs=recent_instructs)
         if not adhoc:
@@ -4393,9 +4364,12 @@ class DataWatch():
             if pm is not None:
                 if ret_to not in self.stack_buffers:
                     self.stack_buffers[ret_to] = []
-                    proc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, ret_to, 1, 0)
-                    self.stack_buf_hap[ret_to] = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.stackBufHap, None, proc_break, 'dataWatch_stack_buf_hap')
-                    self.lgr.debug('dataWatch trackPush stack_buf_hap[0x%x] %d x added to stack_buffers' % (ret_to, self.stack_buf_hap[ret_to]))
+                    if ret_to not in self.stack_buf_hap or self.stack_buf_hap is None:
+                        proc_break = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, ret_to, 1, 0)
+                        self.stack_buf_hap[ret_to] = self.context_manager.genHapIndex("Core_Breakpoint_Memop", self.stackBufHap, None, proc_break, 'dataWatch_stack_buf_hap')
+                        self.lgr.debug('dataWatch trackPush stack_buf_hap[0x%x] %d x added to stack_buffers' % (ret_to, self.stack_buf_hap[ret_to]))
+                    else:
+                        self.lgr.debug('dataWatch trackPush stack_buf_hap already has ret_to 0x%x as %d' % (ret_to, self.stack_buf_hap[ret_to]))
                 else:
                     #self.lgr.debug('dataWatch trackPush eip 0x%x already in stack_buffers, no hap set' % ret_to)
                     pass
@@ -6100,6 +6074,11 @@ class DataWatch():
 
     def nextWatchMark(self):
         return self.watchMarks.nextWatchMark()
+
+    def recordFun(self, fun):
+        eip = self.top.getEIP(self.cpu)
+        msg = 'Function eip 0x%x' % eip
+        wm = self.watchMarks.mscMark(fun, None, msg_append=msg)
 
     def recordMalloc(self, addr, size):
         if self.track_malloc:
