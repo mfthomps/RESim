@@ -557,7 +557,7 @@ class reverseToCall():
             for cycles in sorted(page_cycles):
                 if cycles > cur_cycles:
                     if prev_cycles is None:
-                        self.lgr.debug('jumpOverKernel first cycle 0x%x greater than cur_cycle 0x%x. Would hit origin.')
+                        self.lgr.debug('jumpOverKernel first cycle 0x%x greater than cur_cycle 0x%x. Would hit origin.' % (cycles, cur_cycles))
                         
                         break
                     else:
@@ -578,6 +578,9 @@ class reverseToCall():
             status = SIM_simics_is_running()
             if status:
                 self.lgr.error('jumpOverKernel found simics running prior to skip to')
+                return None
+            if got_it is None:
+                self.lgr.error('jumperOverKernel failed to get a previous cycle')
                 return None
             skip_ok = self.skipToTest(got_it)
             if not skip_ok:
