@@ -7749,21 +7749,27 @@ class GenMonitor():
         root_prefix = self.comp_dict[self.target]['RESIM_ROOT_PREFIX']
         print(root_prefix)
 
-    def trackFun(self, fun):
+    def trackFun(self, fun, callback=None):
         if self.track_funs is None:
             cpu = self.cell_config.cpuFromCell(self.target)
             cell = self.cell_config.cell_context[self.target]
+            if self.target in self.traceMgr:
+                trace_mgr = self.traceMgr[self.target]
+            else: 
+                trace_mgr = None
             self.track_funs = trackFuns.TrackFuns(self, self.fun_mgr, self.context_manager[self.target], 
-               self.mem_utils[self.target], self.task_utils[self.target], cpu, cell, self.dataWatch[self.target], self.lgr, trace_mgr=self.traceMgr[self.target])
+               self.mem_utils[self.target], self.task_utils[self.target], cpu, cell, self.dataWatch[self.target], self.lgr, trace_mgr=trace_mgr, callback=callback)
+
         self.track_funs.trackFun(fun)
         self.lgr.debug('trackFun %s' % fun)
 
     def getCxxThrown(self):
         cpu = self.cell_config.cpuFromCell(self.target)
-        throw_name, msg, addr = winUtils.getCxxThrown(self, cpu, self.mem_utils[self.target], 4, self.lgr)
-        print('%s %s' % (throw_name, msg))
-        if addr is not None:
-            print('return addr 0x%x' % addr)
+        #throw_name, msg, addr = winUtils.getCxxThrown(self, cpu, self.mem_utils[self.target], 4, self.lgr)
+        msg = winUtils.getCxxThrown(self, cpu, self.mem_utils[self.target], 4, self.lgr)
+        print('%s' % (msg))
+        #if addr is not None:
+        #    print('return addr 0x%x' % addr)
 
 
 if __name__=="__main__":        
