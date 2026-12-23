@@ -75,5 +75,11 @@ def getCxxThrown(top, cpu, mem_utils, word_size, lgr):
     else:
         lgr.debug(f'getCxxThrown: Type={type_name}, Msg={msg}')
 
-    return type_name, msg, caller_ret_addr
-
+    #return type_name, msg, caller_ret_addr
+    retval = ''
+    if type_name is not None:
+        retval = type_name+' '
+    retval = retval + msg
+    if caller_ret_addr is not None:
+        retval = retval + ' ret_addr 0x%x' % caller_ret_addr
+    return retval
