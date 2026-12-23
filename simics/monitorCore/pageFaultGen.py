@@ -130,7 +130,7 @@ class PageFaultGen():
 
     def pdirWriteHap(self, prec, third, forth, memory):
         pdir_entry = SIM_get_mem_op_value_le(memory)
-        cpu, comm, tid = self.task_utils.curThread() 
+        dumb, comm, tid = self.task_utils.curThread() 
         #self.lgr.debug('pageFaultGen dirWriteHap, %s (%s) new entry value 0x%x set by tid:%s' % (tid, comm, pdir_entry, prec.tid))
         if self.pdir_break is not None:
             hap = self.pdir_hap
@@ -161,7 +161,7 @@ class PageFaultGen():
 
     def ptableWriteHap(self, prec, third, forth, memory):
         ptable_entry = SIM_get_mem_op_value_le(memory)
-        cpu, comm, tid = self.task_utils.curThread() 
+        dumb, comm, tid = self.task_utils.curThread() 
         #self.lgr.debug('pageFaultGen tableWriteHap, %s (%s) new entry value 0x%x was set for tid: %s' % (tid, comm, ptable_entry, prec.tid))
         if self.ptable_break is not None:
             hap = self.ptable_hap
@@ -173,7 +173,7 @@ class PageFaultGen():
 
     def ptegWriteHap(self, prec, third, forth, memory):
         #self.lgr.debug('pageFaultGen ptegWriteHap')
-        cpu, comm, tid = self.task_utils.curThread() 
+        dumb, comm, tid = self.task_utils.curThread() 
         if self.pteg1_break is not None:
             hap = self.pteg1_hap
             SIM_run_alone(self.rmPtableHap, hap)
@@ -220,18 +220,35 @@ class PageFaultGen():
             self.lgr.debug('pageFaultGen hapAlone already stopped')
         self.top.removeDebugBreaks(keep_coverage=False)
         self.top.stopTrackIO(immediate=True)
- 
+
+    def getUserEIP(self, mode_hap=False):
+        ''' for use when exiting kernel, e.g., mode hap or entering via page fault '''
+        if self.cpu.architecture == 'ppc32':
+            reg_num = self.cpu.iface.int_register.get_number('srr0')
+            retval = self.cpu.iface.int_register.read(reg_num)
+        else:
+            sp = self.mem_utils.getRegValue(self.cpu, 'sp')
+            if sp == 0:
+                self.lgr.debug('pageFaultGen pageFaultHap sp is 0, arm regs confusion?')
+                #SIM_break_simulation('remove this')
+                #self.top.quit()
+                return None
+            if not mode_hap:
+                user_ip_addr = sp + self.mem_utils.WORD_SIZE
+            else:
+                user_ip_addr = sp 
+            retval = self.mem_utils.readWord(self.cpu, user_ip_addr)
+        return retval
+           
     def pageFaultHapPPC32(self, compat32, third, forth, memory):
         reg_num = self.cpu.iface.int_register.get_number("msr")
         msr = self.cpu.iface.int_register.read(reg_num)
         #self.lgr.debug('pageFaultHapPPC32 msr 0x%x memory 0x%x' % (msr, memory.logical_address)) 
         if not memUtils.testBit(msr, 4) and memory.logical_address != self.data_storage_fault:
             return
-        cpu, comm, tid = self.task_utils.curThread() 
-        reg_num = self.cpu.iface.int_register.get_number('srr0')
-        reg_value = self.cpu.iface.int_register.read(reg_num)
-        self.user_eip = reg_value
-        cur_pc = self.mem_utils.getRegValue(cpu, 'pc')
+        dumb, comm, tid = self.task_utils.curThread() 
+        self.user_eip = self.getUserEIP()
+        cur_pc = self.mem_utils.getRegValue(self.cpu, 'pc')
         eip = cur_pc    
         #self.lgr.debug('pageFaultHapPPC32 tid:%s (%s) eip: 0x%x cycle 0x%x user_eip: 0x%x' % (tid, comm, eip, self.cpu.cycles, self.user_eip))
         if not self.context_manager.watchingThis():
@@ -243,7 +260,7 @@ class PageFaultGen():
         access_type = None
         if memory.logical_address == self.data_storage_fault:
             # dar should have fauling address
-            dar = self.mem_utils.getRegValue(cpu, 'dar')
+            dar = self.mem_utils.getRegValue(self.cpu, 'dar')
             fault_addr = dar
             #self.lgr.debug('pageFaultHapPPC32 data fault addr 0x%x' % (dar))
         else: 
@@ -277,7 +294,7 @@ class PageFaultGen():
                 self.pending_faults[tid] = prec
                 if self.mode_hap is None:
                     self.lgr.debug('pageFaultGenPPC32 adding mode hap')
-                    self.mode_hap = RES_hap_add_callback_obj("Core_Mode_Change", cpu, 0, self.modeChanged, tid)
+                    self.mode_hap = RES_hap_add_callback_obj("Core_Mode_Change", self.cpu, 0, self.modeChanged, tid)
         #else:
         #    self.lgr.debug('pageFaultHapPPC32 tid %s already in pending faults' % tid)
             
@@ -309,16 +326,8 @@ class PageFaultGen():
             if reg_value == 0x11 or reg_value == 0x15:
                 return
 
-        cpu, comm, tid = self.task_utils.curThread() 
-        sp = self.mem_utils.getRegValue(cpu, 'sp')
-        if sp == 0:
-            self.lgr.debug('pageFaultGen pageFaultHap sp is 0, arm regs confusion?')
-            #SIM_break_simulation('remove this')
-            #self.top.quit()
-            return
-        user_ip_addr = sp + self.mem_utils.WORD_SIZE
-        #self.lgr.debug('pageFaultGen pageFaultHap user_ip_addr is 0x%x' % user_ip_addr)
-        self.user_eip = self.mem_utils.readWord(self.cpu, user_ip_addr)
+        dumb, comm, tid = self.task_utils.curThread() 
+        self.user_eip = self.getUserEIP()
         if self.user_eip is None:
             #SIM_break_simulation('remove this')
             self.lgr.warning('pageFaultgen nothing read from user_ip_addr 0x%x' % user_ip_addr)
@@ -327,7 +336,7 @@ class PageFaultGen():
             self.lgr.debug('pageFaultHap user eip: 0x%x in probes, ignore' % self.user_eip)
             return
         
-        cur_pc = self.mem_utils.getRegValue(cpu, 'pc')
+        cur_pc = self.mem_utils.getRegValue(self.cpu, 'pc')
         eip = cur_pc    
         #self.lgr.debug('pageFaultHap tid:%s eip: 0x%x cycle 0x%x user_eip: 0x%x' % (tid, eip, self.cpu.cycles, self.user_eip))
         if not self.context_manager.watchingThis():
@@ -373,7 +382,7 @@ class PageFaultGen():
             reg_num = self.cpu.iface.int_register.get_number("cr2")
             if reg_num is not None:
                 fault_addr = self.cpu.iface.int_register.read(reg_num)
-                #self.lgr.debug('pageFaultHap cr2 read is 0x%x' % fault_addr)
+                self.lgr.debug('pageFaultHap cr2 read is 0x%x' % fault_addr)
             else:
                 self.lgr.debug('pageFaultHap cr2 reg is NONE????? set to faulting addr to eip 0x%x' % eip)
                 fault_addr = eip
@@ -390,15 +399,15 @@ class PageFaultGen():
             return
         self.faulted_pages[tid].append(fault_addr)
 
-        #self.lgr.debug('pageFaultHap for %s (%s)  faulting address: 0x%x eip: 0x%x cycle: 0x%x context:%s user_eip: 0x%x' % (tid, comm, fault_addr, cur_pc, self.cpu.cycles, self.cpu.current_context, self.user_eip))
+        self.lgr.debug('pageFaultHap for %s (%s)  faulting address: 0x%x eip: 0x%x cycle: 0x%x context:%s user_eip: 0x%x' % (tid, comm, fault_addr, cur_pc, self.cpu.cycles, self.cpu.current_context, self.user_eip))
 
         #self.lgr.debug('pageFaultHap for %s (%s) at 0x%x  faulting address: 0x%x' % (tid, comm, eip, fault_addr))
         #self.lgr.debug('len of faulted pages is now %d' % len(self.faulted_pages))
-        if cpu.architecture == 'arm':
+        if self.cpu.architecture == 'arm':
             page_info = pageUtils.findPageTableArm(self.cpu, fault_addr, self.lgr)
-        elif cpu.architecture == 'arm64':
+        elif self.cpu.architecture == 'arm64':
             page_info = pageUtils.findPageTableArmV8(self.cpu, fault_addr, self.lgr)
-        elif pageUtils.isIA32E(cpu):
+        elif pageUtils.isIA32E(self.cpu):
             page_info = pageUtils.findPageTableIA32E(self.cpu, fault_addr, self.lgr)
         else:
             page_info = pageUtils.findPageTable(self.cpu, fault_addr, self.lgr)
@@ -414,14 +423,14 @@ class PageFaultGen():
             else:
                 # user space page fault
                 instruct = SIM_disassemble_address(self.cpu, self.user_eip, 1, 0)
-                if fault_addr == 0 and 'gs:[' in instruct[1] and self.top.isWindows(target=self.target):
-                    #self.lgr.debug('pageFaultGen user_eip 0x%x %s got zero, windows special case? Ignore' % (self.user_eip, instruct[1]))
+                if False and fault_addr == 0 and 'gs:[' in instruct[1] and self.top.isWindows(target=self.target):
+                    self.lgr.debug('pageFaultGen user_eip 0x%x %s got zero, windows special case? Ignore' % (self.user_eip, instruct[1]))
                     pass
                 else:
                     self.pending_faults[tid] = prec
                     if self.mode_hap is None:
                         self.lgr.debug('pageFaultGen adding mode hap for fault addr 0x%x cycle: 0x%x' % (fault_addr, self.cpu.cycles))
-                        self.mode_hap = RES_hap_add_callback_obj("Core_Mode_Change", cpu, 0, self.modeChanged, tid)
+                        self.mode_hap = RES_hap_add_callback_obj("Core_Mode_Change", self.cpu, 0, self.modeChanged, tid)
         #else:
         #    self.lgr.debug('pageFaultHap tid %s already in pending faults' % tid)
             
@@ -456,7 +465,10 @@ class PageFaultGen():
 
         self.lgr.debug('pageFaultGen modeChanged tid:%s wanted: %s old: %d new: %d cycle: 0x%x' % (tid, want_tid, old, new, self.cpu.cycles))
         if new != Sim_CPU_Mode_Supervisor:
-            self.lgr.debug('pageFaultGen modeChanged user space cycle: 0x%x' % self.cpu.cycles)
+            # Note pc is not yet set
+            eip = self.getUserEIP(mode_hap=True)
+            so = self.top.getSO(eip)
+            self.lgr.debug('pageFaultGen modeChanged user space cycle: 0x%x eip 0x%x so %s' % (self.cpu.cycles, eip, so))
             if tid in self.pending_faults:
                 #self.lgr.debug('pageFaultGen modeChanged user space, was a pending fault for addr 0x%x cycle: 0x%x' % (self.pending_faults[tid].cr2, self.cpu.cycles))
                 prec = self.pending_faults[tid]
@@ -660,12 +672,12 @@ class PageFaultGen():
         #self.lgr.debug('pageFaultGen recordFault tid:%s eip 0x%x cycles 0x%x' % (tid, eip, self.cpu.cycles))
 
 
-    def faultCallback(self, cpu, one, exception_number):
+    def faultCallback(self, notused, one, exception_number):
         ''' Called when an undefined instruction exception is hit '''
-        cell_name = self.top.getTopComponentName(cpu)
-        cpu, comm, tid = self.task_utils.curThread() 
+        cell_name = self.top.getTopComponentName(self.cpu)
+        dumb, comm, tid = self.task_utils.curThread() 
         name = self.cpu.iface.exception.get_name(exception_number)
-        eip = self.mem_utils.getRegValue(cpu, 'pc')
+        eip = self.mem_utils.getRegValue(self.cpu, 'pc')
         instruct = SIM_disassemble_address(self.cpu, eip, 1, 0)
         #self.lgr.debug('faultCallback %s  (%d)  tid:%s (%s)  eip: 0x%x %s cycle: 0x%x' % (name, 
         #        exception_number, tid, comm, eip, instruct[1], cpu.cycles))
@@ -720,7 +732,7 @@ class PageFaultGen():
         #    self.lgr.debug('exitHap, wrong cpu %s %s' % (cpu.name, hap_cpu.name))
         #    return
         #self.lgr.debug('pageFaultGen exitHap')
-        cpu, comm, tid = self.task_utils.curThread() 
+        dumb, comm, tid = self.task_utils.curThread() 
         if tid != prec.tid and prec.tid in self.exit_break:
             self.lgr.debug('exitHap wrong tid:%s expected %s' % (tid, prec.tid))
             return
@@ -729,8 +741,8 @@ class PageFaultGen():
     def watchExit(self, compat32=False):
         ''' tell context manager to not break on process kill '''
         self.context_manager.watchPageFaults(True)
-        cpu, comm, tid = self.task_utils.curThread() 
-        prec = Prec(cpu, comm, tid)
+        dumb, comm, tid = self.task_utils.curThread() 
+        prec = Prec(self.cpu, comm, tid)
         callnum = self.task_utils.syscallNumber('exit_group', compat32)
         exit_group = self.task_utils.getSyscallEntry(callnum, compat32)
         self.exit_break[tid] = self.context_manager.genBreakpoint(None, Sim_Break_Linear, Sim_Access_Execute, exit_group, self.mem_utils.WORD_SIZE, 0)
@@ -838,20 +850,20 @@ class PageFaultGen():
             RES_hap_delete_callback_id("Core_Exception", self.exception_hap2)
             self.exception_hap2 = None
 
-    def pageExceptionHap(self, cpu, one, exception_number):
+    def pageExceptionHap(self, notused, one, exception_number):
         ''' used by recordPageFaults '''
-        eip = self.mem_utils.getRegValue(cpu, 'eip')
-        self.lgr.debug('pageExceptionHap eip 0x%x cycles 0x%x' % (eip, cpu.cycles))
+        eip = self.mem_utils.getRegValue(self.cpu, 'eip')
+        self.lgr.debug('pageExceptionHap eip 0x%x cycles 0x%x' % (eip, self.cpu.cycles))
         if self.exception_hap is None:
             return
         if self.debugging_tid is not None:
-            cpu, comm, tid = self.task_utils.curThread() 
+            self.cpu, comm, tid = self.task_utils.curThread() 
             if tid not in self.faulting_cycles:
                 self.faulting_cycles[tid] = {} 
             if eip not in self.faulting_cycles[tid]:
                 self.faulting_cycles[tid][eip] = []
-            self.faulting_cycles[tid][eip].append(cpu.cycles)
-            self.lgr.debug('pageExceptionHap tid:%s eip 0x%x cycles 0x%x' % (tid, eip, cpu.cycles))
+            self.faulting_cycles[tid][eip].append(self.cpu.cycles)
+            self.lgr.debug('pageExceptionHap tid:%s eip 0x%x cycles 0x%x' % (tid, eip, self.cpu.cycles))
         self.exception_eip = eip
         '''
         if cpu.architecture == 'arm':
