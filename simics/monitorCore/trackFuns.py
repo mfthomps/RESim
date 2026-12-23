@@ -56,7 +56,11 @@ class TrackFuns():
             if not self.tidMatch(tid):
                 self.lgr.debug('trackfuns funHap tid does not match got %s wanted %s' % (tid, self.tid))            
                 return
-            self.dataWatch.recordFun(fun)
+            msg = ''
+            if self.callback:
+                self.lgr.debug('trackfuns funHap calling callback')
+                msg = self.callback(self.top, self.cpu, self.mem_utils, self.word_size, self.lgr)
+            self.dataWatch.recordFun(fun, msg)
     def tidMatch(self, tid):
         pid = resimUtils.getPidPart(tid)
         if pid == self.pid:
