@@ -29,6 +29,7 @@ def getCmpFlags(op1_str, op2_str, width, cpu, mem_utils, decode, reg_values, lgr
 
     val1 = decode.getValue(op1_str, cpu, mem_utils, lgr, reg_values=reg_values) & mask
     val2 = decode.getValue(op2_str, cpu, mem_utils, lgr, reg_values=reg_values) & mask
+    lgr.debug('getCmpFlags op1 %s val1 0x%x op2 %s val2 0x%x' % (op1_str, val1, op2_str, val2))
 
     diff = (val1 - val2) & mask
     flags = []
