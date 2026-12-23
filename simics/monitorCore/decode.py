@@ -80,10 +80,11 @@ def regLen(reg):
         return 4
 
 def regIsPartList(reg1, reg2_list):
+    retval = None
     for reg2 in reg2_list:
         if regIsPart(reg1, reg2):
-            return True
-    return False
+            return reg2
+    return retval
 
 def isReg(reg):
     if reg is None:
@@ -325,7 +326,7 @@ def getAddressFromOperand(cpu, mem_utils, operand, lgr, reg_values={}):
         #address = addressFromExpression(cpu, bracketed, lgr, reg_values=reg_values)
         address = getValue(bracketed, cpu, mem_utils, lgr, reg_values=reg_values)
         if address is not None:
-            #lgr.debug('bracketed value was %x' % address)
+            lgr.debug('bracketed value was %x' % address)
             offset = 0
             if prefix is not None:
                if prefix == 'fs:':
@@ -345,7 +346,7 @@ def getAddressFromOperand(cpu, mem_utils, operand, lgr, reg_values={}):
                           pass
 
         else:
-            #lgr.debug('could not get reg number from %s' % bracketed)
+            lgr.debug('could not get reg number from %s' % bracketed)
             pass
     else:
         try:
