@@ -124,7 +124,7 @@ class DataMark():
         #self.lgr.debug('DataMark addr 0x%x start 0x%x length %d, offset %d' % (addr, start, length, self.offset))
         if ip is not None:
             self.ad_hoc_ip_list.append(ip)
-        self.loop_instruct = None
+        self.loop_instruct = []
         self.loop_compares = None
         self.last_push_dest = None
         if push:
@@ -139,8 +139,8 @@ class DataMark():
             mark_msg = 'Write %d to  0x%08x offset %4d into 0x%08x (buf size %4d)' % (self.trans_size, self.addr, self.offset, self.start, self.length)
         elif self.addr is None:
             mark_msg = 'Memory mod reset, original buffer %d bytes starting at 0x%08x' % (self.length, self.start)
-        elif self.loop_compares is not None:
-            mark_msg = 'Loop counter compare addr 0x%08x, looped %d times, %s' % (self.addr, self.loop_compares, self.loop_instruct)
+        elif self.loop_compares is not None and not self.ad_hoc:
+            mark_msg = 'Loop counter compare addr 0x%08x, looped %d times, %s' % (self.addr, self.loop_compares, str(self.loop_instruct))
         elif self.end_addr is None:
             offset_string = ''
             if self.offset != 0 or self.trans_size != self.length:
@@ -166,6 +166,9 @@ class DataMark():
                     mark_msg = '%s %d bytes from 0x%08x to 0x%08x . Ad-hoc (Source buffer starts before known buffers!)' % (op, copy_length, self.addr, self.dest)
             else:
                 mark_msg = 'Read %d from 0x%08x was adhoc buffer' % (self.trans_size, self.addr)
+            if self.loop_compares is not None:
+                for instruct in self.loop_instruct:
+                    mark_msg = mark_msg+' %s' % instruct
         else:
             copy_length = self.end_addr- self.addr + 1
             mark_msg = 'Iterate %d times over 0x%08x-0x%08x (%d bytes) starting offset %4d into 0x%8x (buf size %4d) %s' % (self.loop_count, self.addr, 
@@ -199,8 +202,11 @@ class DataMark():
     def loopCompare(self, instruct):
         if self.loop_compares is None:
             self.loop_compares = 1
-            self.loop_instruct = instruct 
+            if instruct not in self.loop_instruct:
+                self.loop_instruct.append(instruct)
         else:
+            if instruct not in self.loop_instruct:
+                self.loop_instruct.append(instruct)
             self.loop_compares += 1
         return self.loop_compares
 
